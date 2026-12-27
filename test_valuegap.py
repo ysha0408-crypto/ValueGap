@@ -165,6 +165,17 @@ class Pipeline(unittest.TestCase):
         self.assertIn("12월 결산이 아님", j["errors"][0]["why"]); self.assertNotIn("x" * 40, html)
         self.assertEqual(self.go("backtest")[0], 0); self.assertEqual(self.go("check")[0], 0)
 
+    def test_price_refresh(self):   # 같은 날이라도 2시간이 지나면 새로 받는다
+        import os
+        st = dt.date.today() - dt.timedelta(days=30); n = []
+        class F(FakeFdr):
+            @staticmethod
+            def DataReader(s, start): n.append(1); return FakeFdr.DataReader(s, start)
+        data.fdr = lambda: F
+        data.price("000030", st); data.price("000030", st); self.assertEqual(len(n), 1)
+        f = next((data.CACHE / "price").glob("*.pkl")); os.utime(f, (0, 0))
+        data.price("000030", st); self.assertEqual(len(n), 2)
+
     def test_limit(self):
         FakeSession.status = "020"; code, out = self.go("run")
         self.assertEqual(code, 1); self.assertIn("한도", out)

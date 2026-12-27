@@ -292,7 +292,7 @@ def admin_codes():
 def price(code, start):
     f = CACHE / "price" / f"{code}_{start:%Y}_{dt.date.today()}.pkl"
     f.parent.mkdir(parents=True, exist_ok=True)
-    if f.exists():
+    if f.exists() and time.time() - f.stat().st_mtime < 2 * 3600:   # 새벽에 받은 주가를 그날 저녁에 다시 쓰지 않도록
         return pickle.loads(f.read_bytes())
     df = fdr().DataReader(code, start.isoformat())
     if df is None or len(df) == 0:
