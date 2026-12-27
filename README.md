@@ -14,7 +14,7 @@ python3 -m pip install -r requirements.txt
 python3 valuegap.py demo       # 가상 데이터로 화면 확인 (인증키 필요 없음)
 python3 valuegap.py check      # 삼성전자로 연결과 숫자 확인
 python3 valuegap.py run        # 상위 300개 자료로 코스피 상위 100개 평가
-python3 valuegap.py backtest   # 이동평균선이 도움이 되는지 비교
+python3 valuegap.py backtest   # 예비 백테스트
 ```
 
 **`check`를 먼저 실행해 삼성전자 숫자가 실제 공시와 맞는지 확인하세요.**
@@ -31,7 +31,7 @@ python3 valuegap.py backtest   # 이동평균선이 도움이 되는지 비교
 
 사이트 주소를 아는 사람은 누구나 결과를 볼 수 있습니다. 인증키는 사이트에 나오지 않습니다.
 
-## 알고리즘 V2.1
+## 알고리즘 V2.2
 
 계산식과 원안에서 바꾼 이유는 [ALGORITHM.md](ALGORITHM.md)에, 기준값은 `config.py`에 있습니다.
 백테스트는 Actions > 백테스트 > Run workflow로 실행하고, 결과는 실행 화면의 Summary에 나옵니다.
@@ -41,13 +41,17 @@ python3 valuegap.py backtest   # 이동평균선이 도움이 되는지 비교
 - 기준값과 점수 비중은 검증 전의 초기값입니다.
 - 12월 결산, 원화 공시 기업만 다룹니다. 우선주, 스팩, 리츠는 제외합니다.
 - 감가상각비는 재무제표 본문에 없는 회사가 많아 EV/EBITDA 대신 EV/영업이익을 씁니다.
-- 지주회사 할인율 30%는 가정이므로 자회사 지분 가치를 따로 확인해야 합니다.
+- 지주회사는 자회사별 가치를 계산하지 못해 후보에서 빼고 참고값만 보여줍니다.
 - 금융주의 자본적정성(CET1, K-ICS 등)은 자동으로 확인하지 못합니다.
 - 우선주는 보통주와 같은 가치로 계산합니다.
 - 관리종목 목록을 받지 못하면 실행 화면에 경고가 나오며, 이때는 직접 확인해야 합니다.
-- 백테스트는 현재 상장된 시총 상위 기업, 현재의 금리·주식 수·배당성향, 정정된 재무제표를 사용합니다.
-  실제보다 좋게 나오므로 절대 수익률을 믿지 말고 규칙 사이의 차이만 보세요.
+- 백테스트는 편향이 남은 예비 실험입니다. 알고리즘 확정에 쓰지 마세요.
+
+## 일별 기록
+
+자동 실행 결과는 저장소의 `data` 브랜치에 날짜별로 쌓입니다. 이 브랜치를 지우면 전진 검증을 할 수 없으니 지우지 마세요.
+기준값을 바꿀 때는 `config.py`의 `VERSION`도 올리고 `python valuegap.py version`을 실행합니다.
 
 ## 파일
 
-`engine.py` 계산식 · `config.py` 기준값 · `data.py` 자료 수집 · `backtest.py` 비교 검증 · `template.html` 결과 화면 · `test_valuegap.py` 점검
+`engine.py` 계산식 · `config.py` 기준값 · `data.py` 자료 수집 · `diagnose.py` 규칙·가정 영향 · `store.py` 기록과 전진 검증 · `backtest.py` 예비 백테스트 · `template.html` 결과 화면 · `test_valuegap.py` 점검

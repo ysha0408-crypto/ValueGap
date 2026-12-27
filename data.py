@@ -141,6 +141,7 @@ ACC = {  # 항목: (재무제표, 표준계정, 계정명 정규식)
     "equity_total": (("BS",), ["ifrs-full_Equity"], r"^자본총계$"),
     "equity": (("BS",), ["ifrs-full_EquityAttributableToOwnersOfParent"], r"^지배기업.*(지분|자본).*$"),
     "nci": (("BS",), ["ifrs-full_NoncontrollingInterests"], r"^비지배지분$"),
+    "hybrid": (("BS",), ["dart_HybridBond"], r"^신종자본증권$"),
     "paidin": (("BS",), ["ifrs-full_IssuedCapital"], r"^자본금$"),
     "cash0": (("BS",), ["ifrs-full_CashAndCashEquivalents"], r"^현금및현금성자산$"),
     "cash1": (("BS",), ["ifrs-full_ShorttermDepositsNotClassifiedAsCashEquivalents"], r"^단기금융상품$"),
@@ -227,6 +228,8 @@ def load_company(dart, corp, item, today, long=False):
     latest, ttm, prev, basis, rep_used = keep.get(year), keep.get(year), keep.get(year - 1), f"{year}년 사업보고서", (year, ANNUAL)
     if latest is None:
         raise ValueError("재무제표 필수 항목을 읽지 못함")
+    filed = lambda rr: (rr[0].get("rcept_no") or "")[:8] or None
+    q_filed = None
     for qy, rep in quarters:
         q, _ = dart.statements(corp, qy, rep, fs)
         if not q:
@@ -234,7 +237,7 @@ def load_company(dart, corp, item, today, long=False):
         b = extract(q, "thstrm_amount")
         if b["equity"] is not None:
             latest = b
-        rep_used = (qy, rep)
+        rep_used, q_filed = (qy, rep), filed(q)
         basis = f"{qy}년 " + {"11014": "3분기", "11012": "반기", "11013": "1분기"}[rep] + "보고서"
         cur, before = cumulative(q), cumulative(q, prev=True)
         q0, _ = dart.statements(corp, qy - 1, rep, fs)
@@ -266,7 +269,8 @@ def load_company(dart, corp, item, today, long=False):
                     break
     return dict(code=item["Code"], name=item["Name"], market=item["Market"], ksic=ksic, industry=item.get("Sector") or KSIC.get(ksic[:3]) or KSIC.get(ksic[:2]) or f"업종 {ksic[:3]}",
                 is_fin=fin, holding=ksic.startswith("64992") and not fin, annual=keep, latest=latest, ttm=ttm, ttm_prev=prev,
-                shares=shares, payouts=payouts, basis=f"{basis}, {'연결' if fs == 'CFS' else '별도'}")
+                shares=shares, payouts=payouts, basis=f"{basis}, {'연결' if fs == 'CFS' else '별도'}",
+                filed=dict(annual=filed(rows), latest=q_filed or filed(rows)))
 
 
 # ---------- 주가·목록 ----------

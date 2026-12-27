@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: "17 10 * * 1-5"   # 평일 한국시간 19:17
 permissions:
-  contents: read
+  contents: write   # 일별 기록을 data 브랜치에 저장
   pages: write
   id-token: write
 concurrency:
@@ -28,7 +28,6 @@ jobs:
         with:
           path: |
             cache
-            output/history.json
           key: valuegap-${{ github.run_id }}
           restore-keys: valuegap-
       - run: pip install -q -r requirements.txt
@@ -36,21 +35,43 @@ jobs:
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
         run: python valuegap.py check
+      - name: 지난 기록 불러오기
+        env:
+          URL: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+        run: |
+          found=$(git ls-remote --heads "$URL" data)      # 접속 실패면 여기서 멈춤 (기존 기록을 새로 만들지 않도록)
+          if [ -n "$found" ]; then git clone -q --depth 1 --branch data "$URL" record
+          else git init -q -b data record && git -C record remote add origin "$URL"; fi
+          git -C record config user.name "github-actions[bot]"
+          git -C record config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: 저평가 후보 분석
+        id: analyze
         env:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
+          RECORD_DIR: record
         run: python valuegap.py run --top 300 --no-open
+      - name: 기록 영구 저장
+        if: always() && steps.analyze.outcome != 'skipped'
+        run: |
+          if [ "${{ steps.analyze.outcome }}" != "success" ]; then
+            echo "$(date -Iseconds),${{ github.run_id }},${{ github.sha }},${{ steps.analyze.outcome }}" >> record/failures.csv; fi
+          cd record && git add -A && git diff --cached --quiet && exit 0
+          git commit -qm "기록 $(date +%F) (실행 ${{ github.run_id }})"
+          for i in 1 2 3; do git push -q origin data && exit 0; sleep 10; git pull -q --rebase origin data || true; done
+          echo "::error::기록 저장 실패"; exit 1
       - uses: actions/cache/save@v4
         if: always()
         with:
           path: |
             cache
-            output/history.json
           key: valuegap-${{ github.run_id }}-${{ github.run_attempt }}
       - name: 공개할 파일만 모으기
+        if: always() && steps.analyze.outcome == 'success'   # 기록 저장이 실패해도 사이트는 갱신하고, 실행은 실패로 표시해 메일로 알림
         run: mkdir site && cp output/index.html site/
       - uses: actions/upload-pages-artifact@v4
+        if: always() && steps.analyze.outcome == 'success'
         with:
           path: site
       - id: deploy
+        if: always() && steps.analyze.outcome == 'success'
         uses: actions/deploy-pages@v4

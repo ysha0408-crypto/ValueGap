@@ -1,19 +1,30 @@
 """python test_valuegap.py — 인터넷 없이 계산식과 자료 해석을 점검"""
-import contextlib, datetime as dt, io, json, shutil, sys, tempfile, unittest, zipfile
+import contextlib, datetime as dt, io, json, os, shutil, sys, tempfile, unittest, zipfile
 from pathlib import Path
 import numpy as np, pandas as pd
-import data, demo, engine, backtest, valuegap
+import config, data, demo, diagnose, engine, backtest, store, valuegap
 
 
 class Formula(unittest.TestCase):
     def test_rim(self):
         self.assertAlmostEqual(engine.rim(10000, .10, .10, .3), 10000)               # ROE = r 이면 순자산가치
         self.assertAlmostEqual(engine.rim(10000, .05, .10, 1.0), 5000, delta=1)      # 전액배당·ROE 고정이면 B*ROE/r
-        self.assertGreater(engine.rim(10000, .15, .10, .3), 10000)
+        self.assertAlmostEqual(engine.rim(10000, .15, .09, .3), 12498, delta=1)
+        self.assertAlmostEqual(engine.rim(10000, .03, .09, .3), 2359, delta=1)       # 낮은 ROE는 회복하지 않음
+        with diagnose.override(dict(LOW_ROE_RECOVERS=True)):
+            self.assertAlmostEqual(engine.rim(10000, .03, .09, .3), 7843, delta=1)
 
     def test_dcf_no_growth(self):   # 5년간 2% 성장, 이후는 이익/할인율
         n = 100; pv = sum(n * 1.02 ** t * (1 - .02 / .1) / 1.1 ** t for t in range(1, 6)) + n * 1.02 ** 6 / .1 / 1.1 ** 5
         self.assertAlmostEqual(engine.dcf(100, .02, .1, .1)[0], pv)
+
+    def test_dcf_roic(self):
+        f = lambda roic: engine.dcf(100, .02, .09, roic)[0]
+        self.assertGreater(f(.20), f(.09)); self.assertGreater(f(.09), f(.05))
+        self.assertIsNone(f(.02)); self.assertIsNone(f(-.01))
+        with diagnose.override(dict(TERMINAL_ROIC="keep")):
+            keep = f(.20)
+        self.assertGreater(keep, f(.20))
 
     def test_ddm(self):
         self.assertAlmostEqual(engine.ddm(1000, .7, .10, .095), 700 * 1.02 / .075)
@@ -32,14 +43,22 @@ class Formula(unittest.TestCase):
     def test_normalize(self):
         kumho = [24068, 11473, 3590, 2728, 2717]      # 금호석유화학 2021~2025 영업이익(억원): 평균은 8,915
         self.assertEqual(engine.normalize(kumho, None, True), 3590)
-        self.assertEqual(engine.normalize(kumho, 9000, True), 3590)        # 경기민감: 호황 이익으로 올리지 않음
-        self.assertEqual(engine.normalize(kumho, 2590, True), 3090)
-        self.assertEqual(engine.normalize([100, 100, 100], 1000, False), 125)   # 급증한 이익은 1.5배까지만 인정
+        self.assertAlmostEqual(engine.normalize(kumho, 2590, True), .7 * 3590 + .3 * 2590)
+        self.assertAlmostEqual(engine.normalize(kumho, 9000, True), 3590 * (.7 + .3 * 1.5))
+        self.assertEqual(engine.normalize([100, 100, 100], 1000, False), 125)
         self.assertEqual(engine.normalize([100, 100, 100], -100, False), 0)
         self.assertEqual(engine.normalize([-50, -50, -50], 500, False), -50)
 
-    def test_limit(self):
-        self.assertEqual(engine.limit({"a": 100, "b": 100, "c": 1000, "d": -5}), {"a": 100, "b": 100, "c": 200, "d": 0})
+    def test_limit(self):     # 높은 이상치만 제한, 낮은 값은 그대로
+        self.assertEqual(engine.limit({"a": 100, "b": 100, "c": 1000, "d": -5, "e": 20}), {"a": 100, "b": 100, "c": 200, "d": 0, "e": 20})
+
+    def classify(self, losses, ttm, fails=(), **co):
+        return engine.classify(dict(fin=False, losses=losses, co=dict(ttm=dict(op=ttm), **co)), dict.fromkeys(fails), .5)
+
+    def test_classify(self):
+        self.assertEqual(self.classify(0, 1), "잠정 후보"); self.assertEqual(self.classify(1, 1), "잠정 후보")
+        self.assertEqual(self.classify(2, 1, ["loss3"]), "흑자전환 관찰"); self.assertEqual(self.classify(2, 1, ["impaired"]), "탈락")
+        self.assertEqual(self.classify(2, -1, ["recent"]), "탈락"); self.assertEqual(self.classify(0, 1, holding=True), "지주회사")
 
     def one(self, **kw):   # 첫 가상 기업을 바꿔 결과를 본다
         c, p, i = demo.make(); x = c[25]; pr = kw.pop("price", None)
@@ -56,13 +75,16 @@ class Formula(unittest.TestCase):
     def test_edge_cases(self):
         base = self.one()[0]
         f = base["fair"]
-        self.assertAlmostEqual(self.one(holding=True)[0]["fair"] / f, .7)
+        h = self.one(holding=True)[0]
+        self.assertAlmostEqual(h["fair"], f); self.assertEqual(h["status"], "지주회사"); self.assertIsNone(h["rank"])
         for kw, text in ((dict(net=-1e10), "순손실"), (dict(equity=-1e10, equity_total=-1e10), "자본잠식"), (dict(ocf=-1e10), "영업현금흐름"),
-                         (dict(op=1e9, interest=2e9), "이자비용"), (dict(admin=True), "관리종목"), (dict(op=-1e10), "적자")):
+                         (dict(op=1e9, interest=2e9), "이자비용"), (dict(op=1e9, debt=1e13), "ROIC"), (dict(admin=True), "관리종목"), (dict(op=-1e10, ttm=dict(op=-1e10, net=1)), "적자")):
             x = self.one(**kw)[0]
             self.assertEqual(x["status"], "탈락"); self.assertTrue(any(text in w for w in x["why"]), (kw, x["why"]))
         self.assertNotIn("배당할인", self.one(payout=0.0)[0]["methods"])
         self.assertNotIn("배당할인", self.one(payouts=[.7, .7, 0.0])[0]["methods"])
+        self.assertLess(self.one(hybrid=base["mcap"] * .2)[0]["fair"], f)               # 신종자본증권 차감
+        self.assertTrue(any("관계기업" in w for w in self.one(assoc=base["mcap"])[0]["warn"]))
         self.assertIn("배당할인", self.one(payouts=[.7, .7, .7])[0]["methods"])
         self.assertIsNotNone(self.one(debt=0, interest=0)[0]["health"])                 # 무차입
         self.assertLess(self.one(nci=base["pbr"] * 1e12)[0]["fair"], f)                 # 다른 주주 몫이 크면 적정가 감소
@@ -76,21 +98,56 @@ class Formula(unittest.TestCase):
         for x in r:
             if x["fair"]:
                 self.assertTrue(x["low"] < x["fair"] < x["high"], x["name"]); self.assertTrue(0 <= x["u"] <= 100)
-            if x["status"] != "탈락": self.assertTrue(x["upside"] >= x["required"] and x["health"] >= 60)
+            if x["picked"] or x["status"] == "재확인": self.assertTrue(x["upside"] >= x["required"] and x["health"] >= 60)
             if x["picked"]: self.assertLess(x["upside"], 1)
             if x["fin"]: self.assertTrue(any("자본적정성" in w for w in x["warn"])); self.assertNotIn("DCF", x["methods"])
         few = {x["code"] for x in r[:5]}
         self.assertEqual({x["code"] for x in engine.analyze(c, p, i, .0365, few)[0]}, few)
 
+    def test_diagnose(self):
+        c, p, i = demo.make(); args = (c, p, i, .0365); r, e = engine.analyze(*args); before = config.snapshot()
+        d = diagnose.run(args, r, e)
+        self.assertEqual(before, config.snapshot())            # 분석 뒤 기준값이 원래대로
+        n = [v for _, v in d["funnel"]]; self.assertEqual(n, sorted(n, reverse=True))
+        self.assertEqual(n[-1], sum(x["status"] == "잠정 후보" for x in r))
+        s = {v["name"]: v for v in d["sensitivity"]}
+        self.assertGreaterEqual(s["안전마진 20% 고정"]["count"], d["count"]); self.assertGreaterEqual(s["요구수익률 하한 7%"]["fair"], 0)
+        self.assertGreaterEqual(s["낮은 ROE도 회복"]["fair"], 0)
+
+    def test_version(self):    # 기준값을 바꿨으면 VERSION을 올리고 `python valuegap.py version` 실행
+        self.assertEqual(store.version(), config.VERSION)
+        with diagnose.override(dict(MIN_HEALTH=70)):
+            self.assertIn("수정", store.version())
+
     def test_backtest_no_future(self):   # 미래 주가·재무를 바꿔도 과거 선정은 같아야 한다
         c, p, i = demo.make(); y = 2022; t = pd.Timestamp(y, 4, 1)
         def pick(cos, pr):
-            now = [backtest.at_date(q, y) for q in cos]
+            now = [backtest.at_date(q, t) for q in cos]
             return [(x["code"], x["score"]) for x in engine.analyze(now, {k: v.loc[:t] for k, v in pr.items()}, {k: v.loc[:t] for k, v in i.items()}, .0365)[0]]
         a = pick(c, p)
         c2 = [{**q, "annual": {k: (v if k < y else {**v, "net": 1, "op": 1}) for k, v in q["annual"].items()}} for q in c]
         p2 = {k: pd.concat([v.loc[:t], v.loc[v.index > t] * 9]) for k, v in p.items()}
         self.assertEqual(a, pick(c2, p2))
+
+    def test_at_date(self):
+        q = demo.make()[0][0]
+        self.assertEqual(max(backtest.at_date(q, pd.Timestamp(2024, 1, 1))["annual"]), 2022)
+        self.assertEqual(max(backtest.at_date(q, pd.Timestamp(2024, 4, 1))["annual"]), 2023)
+
+    def test_closed_only(self):
+        s = {"a": pd.DataFrame({"Close": [1, 2]}, pd.to_datetime(["2026-12-24", "2026-12-28"]))}
+        self.assertEqual(len(valuegap.closed_only(s, dt.datetime(2026, 12, 28, 11))["a"]), 1)
+        self.assertEqual(len(valuegap.closed_only(s, dt.datetime(2026, 12, 28, 19))["a"]), 2)
+
+    def test_forward(self):
+        t = pd.bdate_range("2026-01-01", periods=60)
+        up, flat = pd.Series(np.linspace(100, 159, 60), t), pd.Series(100., t)
+        row = lambda c, pk, up_: dict(code=c, name=c, status="잠정 후보" if pk else "탈락", picked=pk, per=5, pbr=1, upside=up_)
+        days = [dict(version="2.2", date=f"{d:%Y-%m-%d}", results=[row("A", True, .3), row("B", False, .1)], diagnosis=dict(sensitivity=[])) for d in t[:3]]
+        f = store.forward(days, {"A": up, "B": flat}, flat)
+        r = next(x for x in f["summary"] if x["group"] == "일반 후보" and x["horizon"] == "1주")
+        self.assertAlmostEqual(r["ret"], np.mean([5 / 101, 5 / 102, 5 / 103])); self.assertEqual((r["days"], r["independent"]), (3, 1))
+        self.assertTrue(f["track"][0]["reached"]); self.assertFalse(any(x["horizon"] == "1년" for x in f["summary"]))
 
     def test_periods(self):
         self.assertEqual(data.latest_periods(dt.date(2026, 12, 27))[1][0], (2026, "11014"))
@@ -169,6 +226,7 @@ class Pipeline(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.old = (data.CACHE, data.requests.Session, data.fdr, data.time.sleep, data.get_key, valuegap.OUT, sys.argv)
+        os.environ["RECORD_DIR"] = str(self.tmp / "o" / "record")
         data.CACHE, data.requests.Session, data.fdr = self.tmp / "c", FakeSession, lambda: FakeFdr
         data.time.sleep, data.get_key, valuegap.OUT, FakeSession.status = lambda s: None, lambda: "x" * 40, self.tmp / "o", None
     def tearDown(self):
@@ -207,10 +265,15 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(len(j["rows"]), N - 1 - N // 5); self.assertFalse(j["meta"]["demo"])
         self.assertIn("관리종목", next(x for x in j["rows"] if x["code"] == "000030")["why"])
         self.assertIn("12월 결산이 아님", j["errors"][0]["why"]); self.assertNotIn("x" * 40, html)
-        self.assertEqual(self.go("backtest")[0], 0); self.assertEqual(self.go("check")[0], 0)
+        rec = self.tmp / "o" / "record"; files = list((rec / "history").glob("*/*/*.json")); self.assertEqual(len(files), 1)
+        first = files[0].read_text(encoding="utf-8"); h = json.loads(first)
+        self.assertEqual(len(h["results"]), len(j["rows"])); self.assertEqual(h["version"], config.VERSION); self.assertNotIn("x" * 40, first)
+        self.assertEqual(self.go("run")[0], 0)                                # 다시 실행해도 첫 기록은 그대로
+        self.assertEqual(files[0].read_text(encoding="utf-8"), first)
+        self.assertEqual(len(list((rec / "history").glob("*/*/*_rerun2.json"))), 1); self.assertTrue((rec / "performance" / "latest.json").exists())
+        code, out = self.go("backtest"); self.assertEqual(code, 0, out); self.assertIn("예비 실험", out); self.assertEqual(self.go("check")[0], 0)
 
     def test_price_refresh(self):   # 같은 날이라도 2시간이 지나면 새로 받는다
-        import os
         st = dt.date.today() - dt.timedelta(days=30); n = []
         class F(FakeFdr):
             @staticmethod

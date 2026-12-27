@@ -1,4 +1,4 @@
-"""ValueGap 실행 파일.  python valuegap.py [demo | check | run | backtest] [--top 300]"""
+"""ValueGap 실행 파일.  python valuegap.py [demo | check | run | backtest | version] [--top 300]"""
 import argparse
 import datetime as dt
 import json
@@ -10,23 +10,44 @@ ROOT = Path(__file__).parent
 OUT = ROOT / "output"
 
 
-def add_history(results, today):
+def add_delta(results, days):
     """적정가 상승 때문인지 주가 하락 때문인지: 20일 이상 지난 가장 최근 기록과 비교"""
-    f = OUT / "history.json"
-    h = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    old = [d for d in sorted(h) if (today - dt.date.fromisoformat(d)).days >= 20]
-    base = h[old[-1]] if old else {}
+    old = [d for d in days if (dt.date.today() - dt.date.fromisoformat(d["date"])).days >= 20]
+    base = {x["code"]: x for x in old[-1]["results"]} if old else {}
     for x in results:
         b = base.get(x["code"])
-        if b and x["fair"]:
-            x["delta"] = dict(date=old[-1], fair=x["fair"] / b[0] - 1, price=x["price"] / b[1] - 1)
-    h[today.isoformat()] = {x["code"]: [x["fair"], x["price"]] for x in results if x["fair"]}
-    f.write_text(json.dumps(h), encoding="utf-8")
+        if b and b["fair"] and x["fair"]:
+            x["delta"] = dict(date=old[-1]["date"], fair=x["fair"] / b["fair"] - 1, price=x["price"] / b["price"] - 1)
 
 
-def write_report(results, errors, meta, name):
+def closed_only(frames, now=None):
+    """장중에 실행하면 확정되지 않은 오늘 주가는 쓰지 않는다"""
+    now = now or dt.datetime.now()
+    if now.hour * 60 + now.minute >= 15 * 60 + 40:
+        return frames
+    return {k: v.loc[v.index < now.strftime("%Y-%m-%d")] for k, v in frames.items()}
+
+
+def track(store, data, days, prices, idx, day):
+    """지난 기록의 이후 수익률. 지금은 상위 300개에서 빠진 기업의 주가도 따로 받아 살아남은 기업만 보는 일을 막는다."""
+    close = {k: v["Close"] for k, v in prices.items()}
+    missing = {x["code"]: x["name"] for d in days for x in d["results"] if x["code"] not in close}
+    lost = []
+    for c, name in missing.items():
+        try:
+            close[c] = closed_only({c: data.price(c, dt.date.today() - dt.timedelta(days=1095))})[c]["Close"]
+        except Exception:
+            lost.append(name)
+    perf = store.forward(days, close, idx.get("KOSPI"))
+    perf["no_price"] = lost
+    store.save_forward(perf, day)
+    return perf
+
+
+def write_report(results, errors, meta, name, diag=None, perf=None):
     OUT.mkdir(exist_ok=True)
-    data = json.dumps(dict(meta=meta, rows=results, errors=errors), ensure_ascii=False).replace("</", "<\\/")
+    import store
+    data = json.dumps(store.clean(dict(meta=meta, rows=results, errors=errors, diag=diag, perf=perf)), ensure_ascii=False).replace("</", "<\\/")
     html = (ROOT / "template.html").read_text(encoding="utf-8").replace("/*DATA*/null", data)
     p = OUT / name
     p.write_text(html, encoding="utf-8")
@@ -39,19 +60,24 @@ def main():
     except Exception:
         pass
     ap = argparse.ArgumentParser(description="저평가 후보 발굴")
-    ap.add_argument("mode", nargs="?", default="run", choices=["demo", "check", "run", "backtest"])
+    ap.add_argument("mode", nargs="?", default="run", choices=["demo", "check", "run", "backtest", "version"])
     ap.add_argument("--top", type=int, default=300, help="시가총액 상위 몇 개를 볼지 (기본 300)")
     ap.add_argument("--no-open", action="store_true", help="브라우저를 열지 않음")
     a = ap.parse_args()
     import engine
+    import diagnose
+    import store
     today = dt.date.today()
+    if a.mode == "version":
+        print("기준값 저장:", store.save_version()); return 0
 
     if a.mode == "demo":
         import demo
         cos, prices, idx = demo.make()
         res, err = engine.analyze(cos, prices, idx, .0365)
-        meta = dict(demo=True, date="가상 데이터", rf="3.65%")
-        p = write_report(res, err, meta, "demo.html")
+        diag = diagnose.run((cos, prices, idx, .0365), res, err)
+        meta = dict(demo=True, date="가상 데이터", rf="3.65%", version=store.version())
+        p = write_report(res, err, meta, "demo.html", diag)
     else:
         import data
         try:
@@ -63,6 +89,7 @@ def main():
             print(f"\n중단: {e}"); return 1
         if len(cos) < 30:
             print(f"중단: 정상 수집된 기업이 {len(cos)}개뿐입니다. 자주 나온 오류:", {e["why"] for e in err[:20]}); return 1
+        prices, idx = closed_only(prices), closed_only(idx)
         rf, rf_text = data.risk_free()
         # 수집 순서가 시가총액순이므로 코스피 상위 N개를 고른다
         import config
@@ -71,22 +98,29 @@ def main():
         err = [e for e in err if e["code"] in targets]
         if a.mode == "backtest":
             import backtest
-            df = backtest.run(cos, prices, idx, rf, targets)
+            df, curves = backtest.run(cos, prices, idx, rf, targets)
             if df.empty:
                 print("백테스트할 기간이 부족합니다."); return 1
             OUT.mkdir(exist_ok=True)
             df.to_csv(OUT / "backtest.csv", index=False, encoding="utf-8-sig")
-            s = backtest.summary(df)
-            s["연평균"] = s["연평균"].map("{:.1%}".format); s["최악의 해"] = s["최악의 해"].map("{:.1%}".format)
-            print(df.round(3).to_string(index=False)); print(s.to_string(index=False))
-            print("\n주의: '현재' 살아남은 시총 상위 기업만 대상이라 수익률이 실제보다 높게 나옵니다.\n"
-                  "배당도 빠져 있습니다. 절대 수익률이 아니라 규칙 사이의 차이만 보세요. 연도별 결과: output/backtest.csv")
+            print(df.pivot_table(index=["시작 월", "연도"], columns="규칙", values="수익률")[list(backtest.RULES)].map("{:.1%}".format).to_string(), "\n")
+            t = backtest.summary(df, curves)
+            for c in t.columns[1:-1]:
+                t[c] = t[c].map("{:.1%}".format)
+            print(t.to_string(index=False)); print("\n" + backtest.BIAS)
             return 0
         res, e2 = engine.analyze(cos, prices, idx, rf, targets)
         OUT.mkdir(exist_ok=True)
-        add_history(res, today)
+        err = err + e2
         last = max(p.index[-1] for p in prices.values())
-        p = write_report(res, err + e2, dict(demo=False, date=f"{last:%Y-%m-%d} 종가", rf=rf_text), f"report_{today}.html")
+        diag = diagnose.run((cos, prices, idx, rf, targets), res, err)
+        days = store.history()
+        add_delta(res, days)
+        saved = store.save(res, err, diag, last, rf, rf_text)     # 저장에 실패하면 여기서 멈춰 실행 실패로 알린다
+        print("기록 저장:", saved.name)
+        perf = track(store, data, store.history(), prices, idx, last)
+        perf["records"] = len(store.history())
+        p = write_report(res, err, dict(demo=False, date=f"{last:%Y-%m-%d} 종가", rf=rf_text, version=store.version()), f"report_{today}.html", diag, perf)
         (OUT / "index.html").write_bytes(p.read_bytes())   # 웹사이트 첫 화면
         import csv
         with open(OUT / f"result_{today}.csv", "w", newline="", encoding="utf-8-sig") as f:
@@ -96,13 +130,20 @@ def main():
                 n = lambda v: "" if v is None else round(v, 3 if abs(v) < 10 else 0)
                 w.writerow([x["status"], x["code"], x["name"], n(x["price"]), n(x["fair"]), n(x["low"]), n(x["high"]),
                             n(x["upside"]), x["unc"], n(x["health"]), x["tag"], n(x["score"]), " / ".join(x["why"]), " / ".join(x["warn"])])
-        err = err + e2
-    print(f"완료: {len(res)}개 분석, 잠정 후보 {sum(x['picked'] for x in res)}개, 재확인 필요 {sum(x['status'] == '재확인' for x in res)}개, 분석 못 함 {len(err)}개\n결과: {p}")
+    count = {}
+    for x in res:
+        count[x["status"]] = count.get(x["status"], 0) + 1
+    print(f"완료(v{store.version()}): {len(res)}개 분석, " + ", ".join(f"{k} {v}개" for k, v in count.items()) + f", 분석 못 함 {len(err)}개\n결과: {p}")
+    num = lambda v, f=",.0f", d=1: "-" if v is None else format(v / d, f)
     for x in [x for x in res if x["status"] != "탈락"]:   # 실행 기록에서도 계산 근거를 볼 수 있게
-        eok = lambda v: "-" if v is None else f"{v / 1e8:,.0f}억"
-        print(f"[{x['status']}] {x['name']} 현재 {x['price']:,.0f} 적정 {x['fair']:,.0f} ({x['upside']:+.0%}) 건전성 {x['health']:.0f} 불확실성 {x['u']:.0f} "
-              f"점수 {x['score']:.0f} 기준이익 {eok(x['base_profit'])} 최근1년 {eok(x['ttm_profit'])} | "
-              + ", ".join(f"{k} {v:,.0f}" for k, v in x["methods"].items()))
+        print(f"[{x['status']}] {x['name']} 현재 {num(x['price'])} 적정 {num(x['fair'])} ({num(x['upside'], '+.0%')}) 건전성 {num(x['health'])} 불확실성 {num(x['u'])} "
+              f"점수 {num(x['score'])} 기준이익 {num(x['base_profit'], d=1e8)}억 최근1년 {num(x['ttm_profit'], d=1e8)}억 | "
+              + ", ".join(f"{k} {num(v)}" for k, v in x["methods"].items()))
+    print("단계별 통과:", " > ".join(f"{k} {v}" for k, v in diag["funnel"]))
+    for r in diag["rules"]:
+        print(f"  규칙 [{r['rule']}] 해당 {r['hit']}, 이 규칙만으로 탈락 {r['only']}, 없애면 추가 후보 {len(r['added'])}")
+    for v in diag["sensitivity"]:
+        print(f"  가정 [{v['name']}] 적정가 {num(v['fair'], '+.1%')}, 후보 {v['count']}개, 추가 {v['added']}, 제외 {v['removed']}")
     if not a.no_open:
         webbrowser.open(p.resolve().as_uri())
     return 0

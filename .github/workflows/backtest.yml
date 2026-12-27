@@ -21,7 +21,6 @@ jobs:
         with:
           path: |
             cache
-            output/history.json
           key: valuegap-${{ github.run_id }}
           restore-keys: valuegap-
       - run: pip install -q -r requirements.txt
@@ -37,5 +36,4 @@ jobs:
         with:
           path: |
             cache
-            output/history.json
           key: valuegap-${{ github.run_id }}-${{ github.run_attempt }}

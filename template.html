@@ -18,7 +18,7 @@ tr.row{cursor:pointer}tr.row:hover{background:var(--soft)}td .nm{font-weight:650
 .small{font-size:13px;color:var(--sub)}.up{color:var(--up)}.down{color:var(--down)}
 .tag{display:inline-block;background:var(--soft);border-radius:6px;padding:2px 8px;font-size:13px}.tag.w{background:var(--warnbg);color:var(--warn)}
 .d td{white-space:normal;text-align:left;padding:18px 16px;background:var(--bg)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:26px;max-width:1080px}
-h3{font-size:15px;margin:0 0 10px}.m{display:grid;grid-template-columns:86px 1fr 86px;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+[hidden]{display:none!important}h2{font-size:19px;margin:30px 0 6px}#diag .sub{margin:0 0 10px}h3{font-size:15px;margin:0 0 10px}.m{display:grid;grid-template-columns:86px 1fr 86px;gap:10px;align-items:center;font-size:14px;margin:6px 0}
 .t{height:8px;background:var(--line);border-radius:4px;position:relative}.t i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);border-radius:4px}.t b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--up)}
 .off{opacity:.5}.m span:last-child{text-align:right}ul{margin:0;padding-left:18px}.empty{padding:40px;text-align:center;color:var(--sub)}svg{width:100%;height:70px}
 footer{margin-top:22px;color:var(--sub);font-size:13px}
@@ -26,27 +26,37 @@ footer{margin-top:22px;color:var(--sub);font-size:13px}
 </style></head><body><main>
 <div id="demo" class="demo" hidden>가상 기업으로 만든 예시 화면입니다. 실제 종목이나 추천이 아닙니다.</div>
 <div class="head"><div><h1 id="ttl"></h1><div class="sub" id="meta"></div></div></div>
-<div class="bar"><button data-f="잠정 후보">잠정 후보</button><button data-f="재확인">재확인 필요</button><button data-f="탈락">탈락</button><button data-f="all">전체</button>
+<div class="bar"><button data-f="잠정 후보">일반 후보</button><button data-f="금융주 후보">금융주 후보</button><button data-f="재확인">재확인 필요</button><button data-f="지주회사">지주회사</button><button data-f="흑자전환 관찰">흑자전환</button><button data-f="탈락">탈락</button><button data-f="all">전체</button><button data-f="diag">알고리즘 점검</button>
 <select id="sort" aria-label="정렬"><option value="score">종합 점수순</option><option value="upside">상승 여력순</option><option value="health">건전성순</option></select>
 <input id="q" type="search" placeholder="종목명, 코드, 업종 검색" aria-label="검색"></div>
-<div class="wrap"><table><thead><tr><th>종목</th><th>현재가</th><th>적정가</th><th>상승 여력</th><th class="h">건전성</th><th class="h">불확실성</th><th class="h l">흐름</th><th class="h">점수</th></tr></thead><tbody id="tb"></tbody></table><div id="empty" class="empty" hidden></div></div>
+<p class="sub" id="note" style="margin:0 0 12px"></p>
+<div class="wrap" id="list"><table><thead><tr><th>종목</th><th>현재가</th><th>적정가</th><th>상승 여력</th><th class="h">건전성</th><th class="h">불확실성</th><th class="h l">흐름</th><th class="h">점수</th></tr></thead><tbody id="tb"></tbody></table><div id="empty" class="empty" hidden></div></div>
+<section id="diag"></section>
 <footer id="ft"></footer></main>
 <script>
 const D=/*DATA*/null;const $=s=>document.querySelector(s),R=D.rows;let f="잠정 후보",open=null;
 const E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),W=n=>n==null?"-":Math.round(n).toLocaleString("ko-KR"),P=n=>n==null?"-":(n>0?"+":"")+(n*100).toFixed(0)+"%",B=n=>n==null?"-":Math.abs(n)>=1e12?(n/1e12).toFixed(1)+"조":Math.round(n/1e8).toLocaleString("ko-KR")+"억",cl=n=>n==null?"":n>=0?"up":"down";
-const cnt=k=>R.filter(x=>x.status==k).length,np=cnt("잠정 후보");document.querySelectorAll("[data-f]").forEach(b=>b.textContent+=" "+(b.dataset.f=="all"?R.length:cnt(b.dataset.f)));$("#demo").hidden=!D.meta.demo;
-$("#ttl").textContent=np?`잠정 저평가 후보 ${np}개`:"기준을 통과한 잠정 후보가 없습니다";
-$("#meta").textContent=`${R.length}개 기업 분석 · ${D.meta.date} · 무위험금리 ${D.meta.rf}`+(D.errors.length?` · 자료 부족으로 ${D.errors.length}개 제외`:"");
-$("#ft").innerHTML="적정가는 가정에 따라 달라지는 추정치이고, 기준값은 백테스트로 검증하기 전의 초기값입니다. 증권사 이익 전망이 없어 모두 잠정 후보로 표시하며, 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
+const cnt=k=>R.filter(x=>x.status==k).length,np=cnt("잠정 후보"),nf=cnt("금융주 후보");document.querySelectorAll("[data-f]").forEach(b=>b.textContent+=" "+(b.dataset.f=="diag"?"":b.dataset.f=="all"?R.length:cnt(b.dataset.f)));$("#demo").hidden=!D.meta.demo;
+$("#ttl").textContent=np+nf?`잠정 저평가 후보: 일반 ${np}개, 금융주 ${nf}개`:"기준을 통과한 잠정 후보가 없습니다";
+$("#meta").textContent=`${R.length}개 기업 분석 · ${D.meta.date} · 무위험금리 ${D.meta.rf} · 알고리즘 v${D.meta.version}`+(D.errors.length?` · 자료 부족으로 ${D.errors.length}개 제외`:"");
+$("#ft").innerHTML="적정가는 가정에 따라 달라지는 추정치이고, 기준값은 백테스트로 검증하기 전의 초기값입니다. 증권사 이익 전망이 없어 모두 잠정 후보이며, 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
 function spark(a){const lo=Math.min(...a),hi=Math.max(...a),w=300;return `<svg viewBox="0 0 ${w} 70" preserveAspectRatio="none" role="img" aria-label="최근 1년 주가"><polyline fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" points="${a.map((v,i)=>`${i*w/(a.length-1)},${65-(v-lo)/(hi-lo||1)*60}`).join(" ")}"/></svg>`}
 function detail(x){const ms=Object.entries(x.methods),mx=Math.max(x.price,...ms.map(m=>m[1]))*1.05;
 return `<tr class="d"><td colspan="8"><div class="grid"><div><h3>방법별 적정가</h3>${ms.map(([k,v])=>`<div class="m ${x.mstatus[k]=="정상"?"":"off"}"><span>${E(k)}</span><div class="t"><i style="width:${Math.max(0,v/mx*100)}%"></i><b style="left:${x.price/mx*100}%"></b></div><span>${W(v)}</span></div>`).join("")}
-<div class="small">빨간 선은 현재가. 흐린 항목은 차이가 커서 값을 조정하고 비중을 줄였습니다.</div>${x.fair?`<p>비관 <b>${W(x.low)}</b> · 기본 <b>${W(x.fair)}</b> · 낙관 <b>${W(x.high)}</b>원</p>`:""}</div>
-<div><h3>건전성</h3>${Object.entries(x.health_parts).map(([k,v])=>`<div class="m"><span>${E(k)}</span><div class="t"><i style="width:${v}%"></i></div><span>${v.toFixed(0)}점</span></div>`).join("")}
-<p>계산에 쓴 ${x.fin?"순이익":"영업이익"} <b>${B(x.base_profit)}</b><br><span class="small">${x.base_years}년 중앙값에 최근 1년(${B(x.ttm_profit)}) 반영</span></p><p class="small">ROE ${x.roe==null?"-":(x.roe*100).toFixed(1)+"%"} · 요구수익률 ${(x.r*100).toFixed(1)}% · 베타 ${x.beta.toFixed(2)}<br>${x.peers?`비교 기업 ${x.peers}개`:"비교 기업이 부족해 상대가치 일부 제외"}<br>${E(x.basis)}</p></div>
+<div class="small">빨간 선은 현재가. 흐린 항목은 다른 방법과 차이가 커서 비중을 절반으로 줄였습니다.</div>${x.fair?`${x.adjust!=null&&Math.abs(x.adjust)>=.005?`<p class="small">이상치 조정 전 ${W(x.raw_fair)}원 → 조정 후 ${W(x.fair)}원 (${P(x.adjust)})</p>`:""}<p>비관 <b>${W(x.low)}</b> · 기본 <b>${W(x.fair)}</b> · 낙관 <b>${W(x.high)}</b>원</p>`:""}</div>
+<div><h3>${x.fin?"수익성·성장 (자본적정성 미확인)":"건전성"}</h3>${Object.entries(x.health_parts).map(([k,v])=>`<div class="m"><span>${E(k)}</span><div class="t"><i style="width:${v}%"></i></div><span>${v.toFixed(0)}점</span></div>`).join("")}
+<p>계산에 쓴 ${x.fin?"순이익":"영업이익"} <b>${B(x.base_profit)}</b><br><span class="small">${x.base_years}년 중앙값에 최근 1년(${B(x.ttm_profit)}) 반영</span></p><p class="small">ROE ${x.roe==null?"-":(x.roe*100).toFixed(1)+"%"}${x.roic==null?"":` · ROIC ${(x.roic*100).toFixed(1)}%`} · 요구수익률 ${(x.r*100).toFixed(1)}% · 베타 ${x.beta.toFixed(2)}<br>${x.peers?`비교 기업 ${x.peers}개`:"비교 기업이 부족해 상대가치 일부 제외"}<br>${E(x.basis)}</p></div>
 <div><h3>흐름: ${E(x.tag)}</h3>${spark(x.spark)}<p>주가 추세 ${E(x.price_trend)} · 최근 1년 ${x.fin?"순이익":"영업이익"} ${E(x.earn_trend)}${x.earn_change==null?"":` (${P(x.earn_change)})`}</p>${x.delta?`<p class="small">${E(x.delta.date)} 이후 적정가 ${P(x.delta.fair)}, 주가 ${P(x.delta.price)}</p>`:""}
-${x.why.length?`<h3>${x.status=="탈락"?"탈락 이유":"재확인 이유"}</h3><ul>${x.why.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:`<p>필요 상승 여력 ${P(x.required)}를 넘어 통과했습니다.</p>`}${x.warn.length?`<h3 style="margin-top:14px">확인할 점</h3><ul>${x.warn.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:""}</div></div></td></tr>`}
-function draw(){const q=$("#q").value.trim().toLowerCase(),k=$("#sort").value;
+${x.why.length?`<h3>${x.status=="탈락"?"탈락 이유":x.status=="지주회사"?"일반 기업 기준이라면 걸리는 조건":x.status+" 이유"}</h3><ul>${x.why.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:`<p>필요 상승 여력 ${P(x.required)}를 넘어 통과했습니다.</p>`}${x.warn.length?`<h3 style="margin-top:14px">확인할 점</h3><ul>${x.warn.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:""}</div></div></td></tr>`}
+const NOTE={"금융주 후보":"자본적정성(CET1, K-ICS 등)은 확인하지 못했습니다. 일반 기업과 순위를 비교하지 마세요.","재확인":"상승 여력이 100% 이상입니다. 계산이나 자료 문제일 수 있어 후보에서 뺐습니다.","지주회사":"자회사별 가치를 따로 계산하지 않은 참고값입니다. 후보 순위에는 넣지 않습니다.","흑자전환 관찰":"최근 3년 중 2년 이상 적자였다가 최근 1년 흑자로 돌아선 기업입니다."};
+const T=(h,rows,cls="l")=>`<div class="wrap"><table><thead><tr>${h.map((x,i)=>`<th${i?"":' class="l"'}>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((x,i)=>`<td${i?"":' class="l"'} style="white-space:normal">${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const P1=n=>n==null?"-":(n>0?"+":"")+(n*100).toFixed(1)+"%",N=a=>a.length?a.length+`<div class="small">${a.map(E).join(", ")}</div>`:"0";
+function diag(){const d=D.diag,p=D.perf;if(!d)return "";const s=(p&&p.summary||[]).filter(x=>!x.group.startsWith("비교:"));
+return `<h2>단계별 통과 현황</h2><p class="sub">일반 기업 기준입니다. 단계별 탈락 수는 적용 순서에 따라 달라집니다.</p>${T(["단계","남은 기업"],d.funnel.map(x=>[E(x[0]),x[1]]))}
+<h2>규칙별 영향</h2><p class="sub">추가 후보는 그 규칙 하나만 없앴을 때 늘어나는 수입니다. 후보가 적다는 이유만으로 기준을 낮추지는 않습니다.</p>${T(["규칙","해당 기업","이 규칙만으로 탈락","없애면 추가 후보"],d.rules.map(x=>[E(x.rule),x.hit,x.only,N(x.added)]))}
+<h2>가정을 바꾸면</h2><p class="sub">한 번에 하나만 바꾼 결과입니다. 기본 설정의 후보는 ${d.count}개, 상승 여력 중앙값은 ${P1(d.upside)}입니다.</p>${T(["가정","적정가 변화","상승 여력 변화","후보 수","추가된 후보","빠진 후보","순위 유사도"],d.sensitivity.map(x=>[E(x.name),P1(x.fair),x.upside==null?"-":(x.upside>0?"+":"")+(x.upside*100).toFixed(1)+"%p",x.count,N(x.added),N(x.removed),x.rank==null?"-":x.rank.toFixed(2)]))}
+<h2>평가 이후 실제 수익률</h2>${s.length?`<p class="sub">평가 다음 거래일부터 잰 평균입니다. 매일의 기록은 기간이 겹치므로 ‘겹치지 않는 기간’ 수를 실제 표본으로 보세요. 배당은 뺐습니다.</p>${T(["대상","버전","기간","수익률","코스피 대비","기록 일수","겹치지 않는 기간"],s.map(x=>[E(x.group),E(x.version),E(x.horizon),P1(x.ret),P1(x.excess),x.days,x.independent]))}`:`<p class="sub">${p?`지금까지 ${p.records}일치 기록이 저장됐습니다. `:""}평가한 지 5거래일이 지나면 표시됩니다.</p>`}`}
+function draw(){const dg=f=="diag";$("#list").hidden=$("#q").hidden=$("#sort").hidden=dg;$("#diag").innerHTML=dg?diag():"";$("#note").textContent=NOTE[f]||"";$("#note").hidden=!NOTE[f];const q=$("#q").value.trim().toLowerCase(),k=$("#sort").value;
 const a=R.filter(x=>(f=="all"||x.status==f)&&(!q||(x.name+x.code+x.industry).toLowerCase().includes(q))).sort((a,b)=>(b[k]??-9e9)-(a[k]??-9e9));
 document.querySelectorAll("[data-f]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f==f));
 $("#tb").innerHTML=a.map(x=>`<tr class="row" data-c="${E(x.code)}"><td><button class="nm" aria-expanded="${open==x.code}">${E(x.name)}</button><div class="small">${E(x.code)} · ${E(x.industry)}</div></td><td>${W(x.price)}</td><td>${W(x.fair)}</td><td class="${cl(x.upside)}"><b>${P(x.upside)}</b><div class="small">${E(x.grade)}</div></td><td class="h">${W(x.health)}</td><td class="h">${E(x.unc)}<div class="small">${W(x.u)}점</div></td><td class="h l"><span class="tag ${/함정|과열|둔화/.test(x.tag)?"w":""}">${E(x.tag)}</span></td><td class="h"><b>${W(x.score)}</b></td></tr>${open==x.code?detail(x):""}`).join("");
