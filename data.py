@@ -22,6 +22,17 @@ ANNUAL = "11011"
 QUARTERS = [("11014", 11, 15), ("11012", 8, 15), ("11013", 5, 16)]   # 3분기, 반기, 1분기: 이 날짜 이후 조회
 
 
+KSIC = {"10": "식품", "11": "음료", "12": "담배", "13": "섬유", "14": "의류", "15": "가죽·신발", "16": "목재", "17": "제지", "18": "인쇄",
+        "19": "정유", "20": "화학", "204": "생활용품·화장품", "21": "의약품", "22": "고무·플라스틱", "23": "비금속", "24": "철강·금속",
+        "25": "금속가공", "26": "전자부품·통신장비", "261": "반도체", "262": "전자부품", "264": "통신·방송장비", "27": "의료·정밀기기",
+        "28": "전기장비", "29": "기계", "30": "자동차", "303": "자동차부품", "31": "기타 운송장비", "311": "조선", "313": "항공우주",
+        "32": "가구", "33": "기타 제조", "35": "전기·가스", "41": "건설", "42": "전문건설", "45": "자동차 판매", "46": "도매·상사",
+        "47": "소매유통", "49": "육상운송", "50": "해운", "51": "항공", "52": "물류", "55": "숙박", "56": "음식점", "58": "소프트웨어·게임",
+        "59": "영상·콘텐츠", "60": "방송", "61": "통신", "62": "IT서비스", "63": "인터넷·정보서비스", "64": "금융", "641": "은행",
+        "649": "지주·기타금융", "65": "보험", "66": "증권·금융서비스", "68": "부동산", "70": "연구개발", "71": "전문서비스", "72": "엔지니어링",
+        "73": "전문서비스", "74": "사업지원", "75": "사업지원", "76": "임대", "85": "교육", "90": "공연·예술", "91": "스포츠·오락"}
+
+
 class DartStop(Exception):
     """인증키 오류·한도 초과처럼 계속 진행하면 안 되는 오류"""
 
@@ -244,19 +255,18 @@ def load_company(dart, corp, item, today, long=False):
             ratio = min(num(cm["distb_stock_co"]) / num(cm["istc_totqy"]), 1)
             split = shares / num(cm["istc_totqy"])
             shares = shares * ratio + ((num(pf.get("distb_stock_co")) or 0) * split if pf else 0)
-    payout = 0.0
+    payouts = []
     j = dart.call("alotMatter", corp, bsns_year=year, reprt_code=ANNUAL)
     if j["status"] == "000":
         for r in j["list"]:
             if "현금배당성향" in re.sub(r"\s", "", r.get("se") or ""):
                 v = [num(r.get(k)) for k in ("thstrm", "frmtrm", "lwfr")]
-                v = [min(max(x, 0), 100) for x in v if x is not None]
-                if v:
-                    payout = sum(v) / len(v) / 100
+                if any(x is not None for x in v):
+                    payouts = [min(max(x, 0), 100) / 100 if x is not None else 0.0 for x in v]   # 빈칸(-)은 무배당
                     break
-    return dict(code=item["Code"], name=item["Name"], market=item["Market"], ksic=ksic, industry=item.get("Sector") or f"업종 {ksic[:3]}",
+    return dict(code=item["Code"], name=item["Name"], market=item["Market"], ksic=ksic, industry=item.get("Sector") or KSIC.get(ksic[:3]) or KSIC.get(ksic[:2]) or f"업종 {ksic[:3]}",
                 is_fin=fin, holding=ksic.startswith("64992") and not fin, annual=keep, latest=latest, ttm=ttm, ttm_prev=prev,
-                shares=shares, payout=payout, basis=f"{basis}, {'연결' if fs == 'CFS' else '별도'}")
+                shares=shares, payouts=payouts, basis=f"{basis}, {'연결' if fs == 'CFS' else '별도'}")
 
 
 # ---------- 주가·목록 ----------
@@ -349,4 +359,4 @@ def load_all(top, long=False):
             pass
         if m not in idx:
             print(f"  ! {m} 지수를 받지 못해 해당 종목은 베타 1로 계산합니다.")
-    return cos, prices, idx, errors
+    return cos, prices, idx, errors, items

@@ -26,31 +26,31 @@ footer{margin-top:22px;color:var(--sub);font-size:13px}
 </style></head><body><main>
 <div id="demo" class="demo" hidden>가상 기업으로 만든 예시 화면입니다. 실제 종목이나 추천이 아닙니다.</div>
 <div class="head"><div><h1 id="ttl"></h1><div class="sub" id="meta"></div></div></div>
-<div class="bar"><button data-f="pick">후보</button><button data-f="drop">탈락</button><button data-f="all">전체</button>
-<select id="sort" aria-label="정렬"><option value="score">추천 점수순</option><option value="upside">상승 여력순</option><option value="health">건전성순</option></select>
+<div class="bar"><button data-f="잠정 후보">잠정 후보</button><button data-f="재확인">재확인 필요</button><button data-f="탈락">탈락</button><button data-f="all">전체</button>
+<select id="sort" aria-label="정렬"><option value="score">종합 점수순</option><option value="upside">상승 여력순</option><option value="health">건전성순</option></select>
 <input id="q" type="search" placeholder="종목명, 코드, 업종 검색" aria-label="검색"></div>
 <div class="wrap"><table><thead><tr><th>종목</th><th>현재가</th><th>적정가</th><th>상승 여력</th><th class="h">건전성</th><th class="h">불확실성</th><th class="h l">흐름</th><th class="h">점수</th></tr></thead><tbody id="tb"></tbody></table><div id="empty" class="empty" hidden></div></div>
 <footer id="ft"></footer></main>
 <script>
-const D=/*DATA*/null;const $=s=>document.querySelector(s),R=D.rows;let f="pick",open=null;
-const E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),W=n=>n==null?"-":Math.round(n).toLocaleString("ko-KR"),P=n=>n==null?"-":(n>0?"+":"")+(n*100).toFixed(0)+"%",cl=n=>n==null?"":n>=0?"up":"down";
-const np=R.filter(x=>x.picked).length;$("#demo").hidden=!D.meta.demo;
-$("#ttl").textContent=np?`추가로 분석할 저평가 후보 ${np}개`:"기준을 통과한 후보가 없습니다";
+const D=/*DATA*/null;const $=s=>document.querySelector(s),R=D.rows;let f="잠정 후보",open=null;
+const E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),W=n=>n==null?"-":Math.round(n).toLocaleString("ko-KR"),P=n=>n==null?"-":(n>0?"+":"")+(n*100).toFixed(0)+"%",B=n=>n==null?"-":Math.abs(n)>=1e12?(n/1e12).toFixed(1)+"조":Math.round(n/1e8).toLocaleString("ko-KR")+"억",cl=n=>n==null?"":n>=0?"up":"down";
+const cnt=k=>R.filter(x=>x.status==k).length,np=cnt("잠정 후보");document.querySelectorAll("[data-f]").forEach(b=>b.textContent+=" "+(b.dataset.f=="all"?R.length:cnt(b.dataset.f)));$("#demo").hidden=!D.meta.demo;
+$("#ttl").textContent=np?`잠정 저평가 후보 ${np}개`:"기준을 통과한 잠정 후보가 없습니다";
 $("#meta").textContent=`${R.length}개 기업 분석 · ${D.meta.date} · 무위험금리 ${D.meta.rf}`+(D.errors.length?` · 자료 부족으로 ${D.errors.length}개 제외`:"");
-$("#ft").innerHTML="적정가는 가정에 따라 달라지는 추정치이고, 기준값은 백테스트로 검증하기 전의 초기값입니다. 후보는 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
+$("#ft").innerHTML="적정가는 가정에 따라 달라지는 추정치이고, 기준값은 백테스트로 검증하기 전의 초기값입니다. 증권사 이익 전망이 없어 모두 잠정 후보로 표시하며, 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
 function spark(a){const lo=Math.min(...a),hi=Math.max(...a),w=300;return `<svg viewBox="0 0 ${w} 70" preserveAspectRatio="none" role="img" aria-label="최근 1년 주가"><polyline fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" points="${a.map((v,i)=>`${i*w/(a.length-1)},${65-(v-lo)/(hi-lo||1)*60}`).join(" ")}"/></svg>`}
 function detail(x){const ms=Object.entries(x.methods),mx=Math.max(x.price,...ms.map(m=>m[1]))*1.05;
-return `<tr class="d"><td colspan="8"><div class="grid"><div><h3>방법별 적정가</h3>${ms.map(([k,v])=>`<div class="m ${x.used.includes(k)?"":"off"}"><span>${E(k)}</span><div class="t"><i style="width:${Math.max(0,v/mx*100)}%"></i><b style="left:${x.price/mx*100}%"></b></div><span>${W(v)}</span></div>`).join("")}
-<div class="small">빨간 선은 현재가. 흐린 항목은 다른 방법과 차이가 커서 제외했습니다.</div>${x.fair?`<p>적정가 범위 <b>${W(x.low)}~${W(x.high)}원</b></p>`:""}</div>
+return `<tr class="d"><td colspan="8"><div class="grid"><div><h3>방법별 적정가</h3>${ms.map(([k,v])=>`<div class="m ${x.mstatus[k]=="정상"?"":"off"}"><span>${E(k)}</span><div class="t"><i style="width:${Math.max(0,v/mx*100)}%"></i><b style="left:${x.price/mx*100}%"></b></div><span>${W(v)}</span></div>`).join("")}
+<div class="small">빨간 선은 현재가. 흐린 항목은 차이가 커서 값을 조정하고 비중을 줄였습니다.</div>${x.fair?`<p>비관 <b>${W(x.low)}</b> · 기본 <b>${W(x.fair)}</b> · 낙관 <b>${W(x.high)}</b>원</p>`:""}</div>
 <div><h3>건전성</h3>${Object.entries(x.health_parts).map(([k,v])=>`<div class="m"><span>${E(k)}</span><div class="t"><i style="width:${v}%"></i></div><span>${v.toFixed(0)}점</span></div>`).join("")}
-<p class="small">ROE ${x.roe==null?"-":(x.roe*100).toFixed(1)+"%"} · 요구수익률 ${(x.r*100).toFixed(1)}% · 베타 ${x.beta.toFixed(2)}<br>${x.peers?`비교 기업 ${x.peers}개`:"비교 기업이 부족해 상대가치 일부 제외"}${x.cyc?" · 경기민감 업종":""}${x.holding?" · 지주회사(지분 가치 별도 확인)":""}<br>${E(x.basis)}</p></div>
+<p>계산에 쓴 ${x.fin?"순이익":"영업이익"} <b>${B(x.base_profit)}</b><br><span class="small">${x.base_years}년 중앙값에 최근 1년(${B(x.ttm_profit)}) 반영</span></p><p class="small">ROE ${x.roe==null?"-":(x.roe*100).toFixed(1)+"%"} · 요구수익률 ${(x.r*100).toFixed(1)}% · 베타 ${x.beta.toFixed(2)}<br>${x.peers?`비교 기업 ${x.peers}개`:"비교 기업이 부족해 상대가치 일부 제외"}<br>${E(x.basis)}</p></div>
 <div><h3>흐름: ${E(x.tag)}</h3>${spark(x.spark)}<p>주가 추세 ${E(x.price_trend)} · 최근 1년 ${x.fin?"순이익":"영업이익"} ${E(x.earn_trend)}${x.earn_change==null?"":` (${P(x.earn_change)})`}</p>${x.delta?`<p class="small">${E(x.delta.date)} 이후 적정가 ${P(x.delta.fair)}, 주가 ${P(x.delta.price)}</p>`:""}
-${x.why.length?`<h3>탈락 이유</h3><ul>${x.why.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:`<p>필요 상승 여력 ${P(x.required)}를 넘어 통과했습니다.</p>`}</div></div></td></tr>`}
+${x.why.length?`<h3>${x.status=="탈락"?"탈락 이유":"재확인 이유"}</h3><ul>${x.why.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:`<p>필요 상승 여력 ${P(x.required)}를 넘어 통과했습니다.</p>`}${x.warn.length?`<h3 style="margin-top:14px">확인할 점</h3><ul>${x.warn.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:""}</div></div></td></tr>`}
 function draw(){const q=$("#q").value.trim().toLowerCase(),k=$("#sort").value;
-const a=R.filter(x=>(f=="all"||x.picked==(f=="pick"))&&(!q||(x.name+x.code+x.industry).toLowerCase().includes(q))).sort((a,b)=>(b[k]??-9e9)-(a[k]??-9e9));
+const a=R.filter(x=>(f=="all"||x.status==f)&&(!q||(x.name+x.code+x.industry).toLowerCase().includes(q))).sort((a,b)=>(b[k]??-9e9)-(a[k]??-9e9));
 document.querySelectorAll("[data-f]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f==f));
-$("#tb").innerHTML=a.map(x=>`<tr class="row" data-c="${E(x.code)}"><td><button class="nm" aria-expanded="${open==x.code}">${E(x.name)}</button><div class="small">${E(x.code)} · ${E(x.industry)}</div></td><td>${W(x.price)}</td><td>${W(x.fair)}</td><td class="${cl(x.upside)}"><b>${P(x.upside)}</b><div class="small">${E(x.grade)}</div></td><td class="h">${W(x.health)}</td><td class="h">${E(x.unc)}</td><td class="h l"><span class="tag ${/함정|과열|둔화/.test(x.tag)?"w":""}">${E(x.tag)}</span></td><td class="h"><b>${W(x.score)}</b></td></tr>${open==x.code?detail(x):""}`).join("");
-$("#empty").hidden=a.length>0;$("#empty").textContent=q?"검색 결과가 없습니다.":"기준을 통과한 기업이 없습니다. ‘탈락’에서 이유를 볼 수 있습니다."}
+$("#tb").innerHTML=a.map(x=>`<tr class="row" data-c="${E(x.code)}"><td><button class="nm" aria-expanded="${open==x.code}">${E(x.name)}</button><div class="small">${E(x.code)} · ${E(x.industry)}</div></td><td>${W(x.price)}</td><td>${W(x.fair)}</td><td class="${cl(x.upside)}"><b>${P(x.upside)}</b><div class="small">${E(x.grade)}</div></td><td class="h">${W(x.health)}</td><td class="h">${E(x.unc)}<div class="small">${W(x.u)}점</div></td><td class="h l"><span class="tag ${/함정|과열|둔화/.test(x.tag)?"w":""}">${E(x.tag)}</span></td><td class="h"><b>${W(x.score)}</b></td></tr>${open==x.code?detail(x):""}`).join("");
+$("#empty").hidden=a.length>0;$("#empty").textContent=q?"검색 결과가 없습니다.":"해당하는 기업이 없습니다. ‘탈락’에서 이유를 볼 수 있습니다."}
 document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{f=b.dataset.f;open=null;draw()});$("#q").oninput=draw;$("#sort").onchange=draw;
 $("#tb").onclick=e=>{const r=e.target.closest(".row");if(r){const c=r.dataset.c;open=open==c?null:c;draw();document.querySelector(`[data-c="${CSS.escape(c)}"] .nm`)?.focus({preventScroll:true})}};draw();
 </script></body></html>

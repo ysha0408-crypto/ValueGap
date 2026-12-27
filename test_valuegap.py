@@ -13,14 +13,14 @@ class Formula(unittest.TestCase):
 
     def test_dcf_no_growth(self):   # 5년간 2% 성장, 이후는 이익/할인율
         n = 100; pv = sum(n * 1.02 ** t * (1 - .02 / .1) / 1.1 ** t for t in range(1, 6)) + n * 1.02 ** 6 / .1 / 1.1 ** 5
-        self.assertAlmostEqual(engine.dcf(100, .02, .1, .1), pv)
+        self.assertAlmostEqual(engine.dcf(100, .02, .1, .1)[0], pv)
 
     def test_ddm(self):
         self.assertAlmostEqual(engine.ddm(1000, .7, .10, .095), 700 * 1.02 / .075)
 
     def test_bundle_average(self):   # 기획서 예시: 59,500 / 51,750 / 62,500 -> 약 57,900
         v = {"PER": 59000, "EV/영업이익": 60000, "DCF": 51000, "EPV": 52500, "RIM": 62500}
-        self.assertAlmostEqual(engine.combine(v, v)[0], 57916.67, places=1)
+        self.assertAlmostEqual(engine.combine(v, dict.fromkeys(v, 1.0))[0], 57916.67, places=1)
         self.assertEqual(engine.grade(57900 / 45000 - 1), "저평가")
 
     def test_trends(self):
@@ -29,14 +29,58 @@ class Formula(unittest.TestCase):
         t = lambda a, b: engine.earnings_trend(dict(is_fin=False, ttm=dict(op=a), ttm_prev=dict(op=b)))[0]
         self.assertEqual([t(110, 100), t(102, 100), t(90, 100), t(-1, 5), t(5, -1), t(-1, -5)], ["증가", "유지", "감소", "적자 전환", "흑자 전환", "적자 지속"])
 
+    def test_normalize(self):
+        kumho = [24068, 11473, 3590, 2728, 2717]      # 금호석유화학 2021~2025 영업이익(억원): 평균은 8,915
+        self.assertEqual(engine.normalize(kumho, None, True), 3590)
+        self.assertEqual(engine.normalize(kumho, 9000, True), 3590)        # 경기민감: 호황 이익으로 올리지 않음
+        self.assertEqual(engine.normalize(kumho, 2590, True), 3090)
+        self.assertEqual(engine.normalize([100, 100, 100], 1000, False), 125)   # 급증한 이익은 1.5배까지만 인정
+        self.assertEqual(engine.normalize([100, 100, 100], -100, False), 0)
+        self.assertEqual(engine.normalize([-50, -50, -50], 500, False), -50)
+
+    def test_limit(self):
+        self.assertEqual(engine.limit({"a": 100, "b": 100, "c": 1000, "d": -5}), {"a": 100, "b": 100, "c": 200, "d": 0})
+
+    def one(self, **kw):   # 첫 가상 기업을 바꿔 결과를 본다
+        c, p, i = demo.make(); x = c[25]; pr = kw.pop("price", None)
+        last = max(x["annual"])
+        for k, v in kw.items():
+            if k in ("ksic", "is_fin", "holding", "ttm", "payout", "payouts", "admin"): x[k] = v
+            else:
+                for y in x["annual"]: x["annual"][y] = {**x["annual"][y], k: v}
+                x["latest"] = x["annual"][last]
+        if pr: p[x["code"]] = p[x["code"]].assign(Close=p[x["code"]]["Close"] * pr)
+        r, e = engine.analyze(c, p, i, .0365, {x["code"]})
+        return (r[0] if r else None), e
+
+    def test_edge_cases(self):
+        base = self.one()[0]
+        f = base["fair"]
+        self.assertAlmostEqual(self.one(holding=True)[0]["fair"] / f, .7)
+        for kw, text in ((dict(net=-1e10), "순손실"), (dict(equity=-1e10, equity_total=-1e10), "자본잠식"), (dict(ocf=-1e10), "영업현금흐름"),
+                         (dict(op=1e9, interest=2e9), "이자비용"), (dict(admin=True), "관리종목"), (dict(op=-1e10), "적자")):
+            x = self.one(**kw)[0]
+            self.assertEqual(x["status"], "탈락"); self.assertTrue(any(text in w for w in x["why"]), (kw, x["why"]))
+        self.assertNotIn("배당할인", self.one(payout=0.0)[0]["methods"])
+        self.assertNotIn("배당할인", self.one(payouts=[.7, .7, 0.0])[0]["methods"])
+        self.assertIn("배당할인", self.one(payouts=[.7, .7, .7])[0]["methods"])
+        self.assertIsNotNone(self.one(debt=0, interest=0)[0]["health"])                 # 무차입
+        self.assertLess(self.one(nci=base["pbr"] * 1e12)[0]["fair"], f)                 # 다른 주주 몫이 크면 적정가 감소
+        self.assertIsNone(self.one(op=None)[0])                                         # 결측은 0으로 채우지 않고 제외
+        cheap = self.one(price=.02)[0]
+        self.assertGreater(cheap["upside"], 1); self.assertFalse(cheap["picked"])       # 100% 이상은 후보가 될 수 없음
+
     def test_demo_rules(self):
         c, p, i = demo.make(); r, _ = engine.analyze(c, p, i, .0365)
+        self.assertTrue(any(x["fin"] for x in r)); self.assertTrue(any(x["picked"] for x in r))
         for x in r:
-            self.assertEqual(x["picked"], not x["why"])
             if x["fair"]:
-                self.assertTrue(x["low"] < x["fair"] < x["high"], x["name"])
-            if x["picked"]:
-                self.assertTrue(x["upside"] >= x["required"] and x["health"] >= 60)
+                self.assertTrue(x["low"] < x["fair"] < x["high"], x["name"]); self.assertTrue(0 <= x["u"] <= 100)
+            if x["status"] != "탈락": self.assertTrue(x["upside"] >= x["required"] and x["health"] >= 60)
+            if x["picked"]: self.assertLess(x["upside"], 1)
+            if x["fin"]: self.assertTrue(any("자본적정성" in w for w in x["warn"])); self.assertNotIn("DCF", x["methods"])
+        few = {x["code"] for x in r[:5]}
+        self.assertEqual({x["code"] for x in engine.analyze(c, p, i, .0365, few)[0]}, few)
 
     def test_backtest_no_future(self):   # 미래 주가·재무를 바꿔도 과거 선정은 같아야 한다
         c, p, i = demo.make(); y = 2022; t = pd.Timestamp(y, 4, 1)
@@ -146,7 +190,7 @@ class Pipeline(unittest.TestCase):
             self.near(c["ttm_prev"]["op"], k * .1 * (24 + .75 * 25 - .75 * 24))
             self.near(c["latest"]["equity"], k * 26 * .55)
             self.near(c["shares"], 10_000_000)    # 2:1 분할 보정: 보통 900만 + 우선 100만
-            self.near(c["payout"], .25); self.assertFalse(c["is_fin"])
+            self.assertEqual(c["payouts"], [.3, .2, 0.0]); self.assertFalse(c["is_fin"])
             self.assertIn("별도" if corp == "00000002" else "연결", c["basis"])
         q1 = data.load_company(data.Dart("x" * 40), "00000003", it, dt.date(2026, 6, 1))    # 1분기: 누적 칸이 비어 있음
         self.near(q1["ttm"]["op"], 3e9 * .1 * (25 + .25 * 26 - .25 * 25))
@@ -160,7 +204,7 @@ class Pipeline(unittest.TestCase):
         code, out = self.go("run"); self.assertEqual(code, 0, out)
         html = next((self.tmp / "o").glob("report_*.html")).read_text(encoding="utf-8")
         j = json.loads(html.split("const D=", 1)[1].split(";const $=", 1)[0])
-        self.assertEqual(len(j["rows"]), N - 1); self.assertFalse(j["meta"]["demo"])
+        self.assertEqual(len(j["rows"]), N - 1 - N // 5); self.assertFalse(j["meta"]["demo"])
         self.assertIn("관리종목", next(x for x in j["rows"] if x["code"] == "000030")["why"])
         self.assertIn("12월 결산이 아님", j["errors"][0]["why"]); self.assertNotIn("x" * 40, html)
         self.assertEqual(self.go("backtest")[0], 0); self.assertEqual(self.go("check")[0], 0)

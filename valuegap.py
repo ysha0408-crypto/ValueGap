@@ -50,49 +50,59 @@ def main():
         import demo
         cos, prices, idx = demo.make()
         res, err = engine.analyze(cos, prices, idx, .0365)
-        meta = dict(demo=True, date="가상 데이터", rf="3.65%", universe=len(cos))
+        meta = dict(demo=True, date="가상 데이터", rf="3.65%")
         p = write_report(res, err, meta, "demo.html")
     else:
         import data
         try:
             if a.mode == "check":
                 return check(data, today)
-            print(f"시가총액 상위 {a.top}개를 분석합니다. 첫 실행은 자료를 받느라 오래 걸립니다.")
-            cos, prices, idx, err = data.load_all(a.top, long=a.mode == "backtest")
+            print(f"시가총액 상위 {a.top}개의 자료를 모읍니다. 첫 실행은 자료를 받느라 오래 걸립니다.")
+            cos, prices, idx, err, items = data.load_all(a.top, long=a.mode == "backtest")
         except (data.DartStop, ConnectionError) as e:
             print(f"\n중단: {e}"); return 1
         if len(cos) < 30:
             print(f"중단: 정상 수집된 기업이 {len(cos)}개뿐입니다. 자주 나온 오류:", {e["why"] for e in err[:20]}); return 1
         rf, rf_text = data.risk_free()
+        # 수집 순서가 시가총액순이므로 코스피 상위 N개를 고른다
+        import config
+        order = [i["Code"] for i in items if i["Market"] == "KOSPI"][:config.TARGET_KOSPI]
+        targets = set(order)
+        err = [e for e in err if e["code"] in targets]
         if a.mode == "backtest":
             import backtest
-            df = backtest.run(cos, prices, idx, rf)
+            df = backtest.run(cos, prices, idx, rf, targets)
             if df.empty:
                 print("백테스트할 기간이 부족합니다."); return 1
             OUT.mkdir(exist_ok=True)
             df.to_csv(OUT / "backtest.csv", index=False, encoding="utf-8-sig")
             s = backtest.summary(df)
             s["연평균"] = s["연평균"].map("{:.1%}".format); s["최악의 해"] = s["최악의 해"].map("{:.1%}".format)
-            print(s.to_string(index=False))
+            print(df.round(3).to_string(index=False)); print(s.to_string(index=False))
             print("\n주의: '현재' 살아남은 시총 상위 기업만 대상이라 수익률이 실제보다 높게 나옵니다.\n"
-                  "절대 수익률이 아니라 A·B·C와 전체 평균의 차이만 보세요. 연도별 결과: output/backtest.csv")
+                  "배당도 빠져 있습니다. 절대 수익률이 아니라 규칙 사이의 차이만 보세요. 연도별 결과: output/backtest.csv")
             return 0
-        res, e2 = engine.analyze(cos, prices, idx, rf)
+        res, e2 = engine.analyze(cos, prices, idx, rf, targets)
         OUT.mkdir(exist_ok=True)
         add_history(res, today)
         last = max(p.index[-1] for p in prices.values())
-        p = write_report(res, err + e2, dict(demo=False, date=f"{last:%Y-%m-%d} 종가", rf=rf_text, universe=a.top), f"report_{today}.html")
+        p = write_report(res, err + e2, dict(demo=False, date=f"{last:%Y-%m-%d} 종가", rf=rf_text), f"report_{today}.html")
         (OUT / "index.html").write_bytes(p.read_bytes())   # 웹사이트 첫 화면
         import csv
         with open(OUT / f"result_{today}.csv", "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
-            w.writerow(["후보", "종목코드", "종목명", "현재가", "적정가", "하한", "상한", "상승여력", "불확실성", "건전성", "흐름", "점수", "탈락 이유"])
+            w.writerow(["구분", "종목코드", "종목명", "현재가", "적정가", "하한", "상한", "상승여력", "불확실성", "건전성", "흐름", "점수", "이유", "경고"])
             for x in res:
                 n = lambda v: "" if v is None else round(v, 3 if abs(v) < 10 else 0)
-                w.writerow(["O" if x["picked"] else "", x["code"], x["name"], n(x["price"]), n(x["fair"]), n(x["low"]), n(x["high"]),
-                            n(x["upside"]), x["unc"], n(x["health"]), x["tag"], n(x["score"]), " / ".join(x["why"])])
+                w.writerow([x["status"], x["code"], x["name"], n(x["price"]), n(x["fair"]), n(x["low"]), n(x["high"]),
+                            n(x["upside"]), x["unc"], n(x["health"]), x["tag"], n(x["score"]), " / ".join(x["why"]), " / ".join(x["warn"])])
         err = err + e2
-    print(f"완료: {len(res)}개 분석, 후보 {sum(x['picked'] for x in res)}개, 분석 못 함 {len(err)}개\n결과: {p}")
+    print(f"완료: {len(res)}개 분석, 잠정 후보 {sum(x['picked'] for x in res)}개, 재확인 필요 {sum(x['status'] == '재확인' for x in res)}개, 분석 못 함 {len(err)}개\n결과: {p}")
+    for x in [x for x in res if x["status"] != "탈락"]:   # 실행 기록에서도 계산 근거를 볼 수 있게
+        eok = lambda v: "-" if v is None else f"{v / 1e8:,.0f}억"
+        print(f"[{x['status']}] {x['name']} 현재 {x['price']:,.0f} 적정 {x['fair']:,.0f} ({x['upside']:+.0%}) 건전성 {x['health']:.0f} 불확실성 {x['u']:.0f} "
+              f"점수 {x['score']:.0f} 기준이익 {eok(x['base_profit'])} 최근1년 {eok(x['ttm_profit'])} | "
+              + ", ".join(f"{k} {v:,.0f}" for k, v in x["methods"].items()))
     if not a.no_open:
         webbrowser.open(p.resolve().as_uri())
     return 0

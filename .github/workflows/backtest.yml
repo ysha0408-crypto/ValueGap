@@ -1,0 +1,41 @@
+name: 백테스트
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: valuegap
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      TZ: Asia/Seoul
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            cache
+            output/history.json
+          key: valuegap-${{ github.run_id }}
+          restore-keys: valuegap-
+      - run: pip install -q -r requirements.txt
+      - name: 규칙별 과거 성과 비교
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          set -o pipefail
+          python valuegap.py backtest --top 300 | tee result.txt
+          (echo '```'; tr '\r' '\n' < result.txt | grep -v '자료 수집'; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            cache
+            output/history.json
+          key: valuegap-${{ github.run_id }}-${{ github.run_attempt }}
