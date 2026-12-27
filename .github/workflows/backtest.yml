@@ -19,8 +19,9 @@ jobs:
           python-version: "3.12"
       - uses: actions/cache/restore@v4
         with:
-          path: |
+          path: |      # 이 목록을 바꾸면 저장된 자료를 못 찾아 처음부터 다시 받게 되므로 그대로 둔다
             cache
+            output/history.json
           key: valuegap-${{ github.run_id }}
           restore-keys: valuegap-
       - run: pip install -q -r requirements.txt
@@ -34,6 +35,7 @@ jobs:
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: |
+          path: |      # 이 목록을 바꾸면 저장된 자료를 못 찾아 처음부터 다시 받게 되므로 그대로 둔다
             cache
+            output/history.json
           key: valuegap-${{ github.run_id }}-${{ github.run_attempt }}
