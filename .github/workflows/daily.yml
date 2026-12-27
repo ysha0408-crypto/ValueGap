@@ -1,0 +1,56 @@
+name: ValueGap
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 10 * * 1-5"   # 평일 한국시간 19:17
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: valuegap
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TZ: Asia/Seoul
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            cache
+            output/history.json
+          key: valuegap-${{ github.run_id }}
+          restore-keys: valuegap-
+      - run: pip install -q -r requirements.txt
+      - name: 연결 확인
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python valuegap.py check
+      - name: 저평가 후보 분석
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python valuegap.py run --top 300 --no-open
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            cache
+            output/history.json
+          key: valuegap-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: 공개할 파일만 모으기
+        run: mkdir site && cp output/index.html site/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

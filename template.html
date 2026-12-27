@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ValueGap 저평가 후보</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--ink:#1b211d;--sub:#5d675f;--line:#dde2db;--acc:#0b6b4f;--soft:#e4efe9;--up:#c5282f;--down:#2459b8;--warn:#8a5a00;--warnbg:#fff3d6}
+@media(prefers-color-scheme:dark){:root{--bg:#121614;--card:#1b211e;--ink:#e9eeea;--sub:#9faca3;--line:#303934;--acc:#63c9a3;--soft:#21372e;--up:#ff8080;--down:#86b0ff;--warn:#f1c76a;--warnbg:#382d14}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-variant-numeric:tabular-nums;word-break:keep-all}
+main{max-width:1120px;margin:auto;padding:28px 20px 60px}h1{font-size:26px;margin:0}.sub{color:var(--sub);font-size:14px}
+.demo{background:var(--warnbg);color:var(--warn);padding:10px 14px;border-radius:8px;margin:0 0 18px;font-weight:600}
+.head{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}input{flex:1;min-width:170px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.wrap{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}th,td{padding:11px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--sub);font-weight:600}th:first-child,td:first-child,th.l,td.l{text-align:left}
+tr.row{cursor:pointer}tr.row:hover{background:var(--soft)}td .nm{font-weight:650;background:none;border:0;padding:0;text-align:left}
+.small{font-size:13px;color:var(--sub)}.up{color:var(--up)}.down{color:var(--down)}
+.tag{display:inline-block;background:var(--soft);border-radius:6px;padding:2px 8px;font-size:13px}.tag.w{background:var(--warnbg);color:var(--warn)}
+.d td{white-space:normal;text-align:left;padding:18px 16px;background:var(--bg)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:26px;max-width:1080px}
+h3{font-size:15px;margin:0 0 10px}.m{display:grid;grid-template-columns:86px 1fr 86px;gap:10px;align-items:center;font-size:14px;margin:6px 0}
+.t{height:8px;background:var(--line);border-radius:4px;position:relative}.t i{position:absolute;left:0;top:0;bottom:0;background:var(--acc);border-radius:4px}.t b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--up)}
+.off{opacity:.5}.m span:last-child{text-align:right}ul{margin:0;padding-left:18px}.empty{padding:40px;text-align:center;color:var(--sub)}svg{width:100%;height:70px}
+footer{margin-top:22px;color:var(--sub);font-size:13px}
+@media(max-width:720px){.h{display:none}main{padding:18px 12px}th,td{padding:10px 7px}td:first-child{white-space:normal}.d td{padding:16px 10px}.grid{grid-template-columns:1fr;max-width:calc(100vw - 46px)}}
+</style></head><body><main>
+<div id="demo" class="demo" hidden>가상 기업으로 만든 예시 화면입니다. 실제 종목이나 추천이 아닙니다.</div>
+<div class="head"><div><h1 id="ttl"></h1><div class="sub" id="meta"></div></div></div>
+<div class="bar"><button data-f="pick">후보</button><button data-f="drop">탈락</button><button data-f="all">전체</button>
+<select id="sort" aria-label="정렬"><option value="score">추천 점수순</option><option value="upside">상승 여력순</option><option value="health">건전성순</option></select>
+<input id="q" type="search" placeholder="종목명, 코드, 업종 검색" aria-label="검색"></div>
+<div class="wrap"><table><thead><tr><th>종목</th><th>현재가</th><th>적정가</th><th>상승 여력</th><th class="h">건전성</th><th class="h">불확실성</th><th class="h l">흐름</th><th class="h">점수</th></tr></thead><tbody id="tb"></tbody></table><div id="empty" class="empty" hidden></div></div>
+<footer id="ft"></footer></main>
+<script>
+const D=/*DATA*/null;const $=s=>document.querySelector(s),R=D.rows;let f="pick",open=null;
+const E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),W=n=>n==null?"-":Math.round(n).toLocaleString("ko-KR"),P=n=>n==null?"-":(n>0?"+":"")+(n*100).toFixed(0)+"%",cl=n=>n==null?"":n>=0?"up":"down";
+const np=R.filter(x=>x.picked).length;$("#demo").hidden=!D.meta.demo;
+$("#ttl").textContent=np?`추가로 분석할 저평가 후보 ${np}개`:"기준을 통과한 후보가 없습니다";
+$("#meta").textContent=`${R.length}개 기업 분석 · ${D.meta.date} · 무위험금리 ${D.meta.rf}`+(D.errors.length?` · 자료 부족으로 ${D.errors.length}개 제외`:"");
+$("#ft").innerHTML="적정가는 가정에 따라 달라지는 추정치이고, 기준값은 백테스트로 검증하기 전의 초기값입니다. 후보는 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
+function spark(a){const lo=Math.min(...a),hi=Math.max(...a),w=300;return `<svg viewBox="0 0 ${w} 70" preserveAspectRatio="none" role="img" aria-label="최근 1년 주가"><polyline fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" points="${a.map((v,i)=>`${i*w/(a.length-1)},${65-(v-lo)/(hi-lo||1)*60}`).join(" ")}"/></svg>`}
+function detail(x){const ms=Object.entries(x.methods),mx=Math.max(x.price,...ms.map(m=>m[1]))*1.05;
+return `<tr class="d"><td colspan="8"><div class="grid"><div><h3>방법별 적정가</h3>${ms.map(([k,v])=>`<div class="m ${x.used.includes(k)?"":"off"}"><span>${E(k)}</span><div class="t"><i style="width:${Math.max(0,v/mx*100)}%"></i><b style="left:${x.price/mx*100}%"></b></div><span>${W(v)}</span></div>`).join("")}
+<div class="small">빨간 선은 현재가. 흐린 항목은 다른 방법과 차이가 커서 제외했습니다.</div>${x.fair?`<p>적정가 범위 <b>${W(x.low)}~${W(x.high)}원</b></p>`:""}</div>
+<div><h3>건전성</h3>${Object.entries(x.health_parts).map(([k,v])=>`<div class="m"><span>${E(k)}</span><div class="t"><i style="width:${v}%"></i></div><span>${v.toFixed(0)}점</span></div>`).join("")}
+<p class="small">ROE ${x.roe==null?"-":(x.roe*100).toFixed(1)+"%"} · 요구수익률 ${(x.r*100).toFixed(1)}% · 베타 ${x.beta.toFixed(2)}<br>${x.peers?`비교 기업 ${x.peers}개`:"비교 기업이 부족해 상대가치 일부 제외"}${x.cyc?" · 경기민감 업종":""}${x.holding?" · 지주회사(지분 가치 별도 확인)":""}<br>${E(x.basis)}</p></div>
+<div><h3>흐름: ${E(x.tag)}</h3>${spark(x.spark)}<p>주가 추세 ${E(x.price_trend)} · 최근 1년 ${x.fin?"순이익":"영업이익"} ${E(x.earn_trend)}${x.earn_change==null?"":` (${P(x.earn_change)})`}</p>${x.delta?`<p class="small">${E(x.delta.date)} 이후 적정가 ${P(x.delta.fair)}, 주가 ${P(x.delta.price)}</p>`:""}
+${x.why.length?`<h3>탈락 이유</h3><ul>${x.why.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:`<p>필요 상승 여력 ${P(x.required)}를 넘어 통과했습니다.</p>`}</div></div></td></tr>`}
+function draw(){const q=$("#q").value.trim().toLowerCase(),k=$("#sort").value;
+const a=R.filter(x=>(f=="all"||x.picked==(f=="pick"))&&(!q||(x.name+x.code+x.industry).toLowerCase().includes(q))).sort((a,b)=>(b[k]??-9e9)-(a[k]??-9e9));
+document.querySelectorAll("[data-f]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f==f));
+$("#tb").innerHTML=a.map(x=>`<tr class="row" data-c="${E(x.code)}"><td><button class="nm" aria-expanded="${open==x.code}">${E(x.name)}</button><div class="small">${E(x.code)} · ${E(x.industry)}</div></td><td>${W(x.price)}</td><td>${W(x.fair)}</td><td class="${cl(x.upside)}"><b>${P(x.upside)}</b><div class="small">${E(x.grade)}</div></td><td class="h">${W(x.health)}</td><td class="h">${E(x.unc)}</td><td class="h l"><span class="tag ${/함정|과열|둔화/.test(x.tag)?"w":""}">${E(x.tag)}</span></td><td class="h"><b>${W(x.score)}</b></td></tr>${open==x.code?detail(x):""}`).join("");
+$("#empty").hidden=a.length>0;$("#empty").textContent=q?"검색 결과가 없습니다.":"기준을 통과한 기업이 없습니다. ‘탈락’에서 이유를 볼 수 있습니다."}
+document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{f=b.dataset.f;open=null;draw()});$("#q").oninput=draw;$("#sort").onchange=draw;
+$("#tb").onclick=e=>{const r=e.target.closest(".row");if(r){const c=r.dataset.c;open=open==c?null:c;draw();document.querySelector(`[data-c="${CSS.escape(c)}"] .nm`)?.focus({preventScroll:true})}};draw();
+</script></body></html>
