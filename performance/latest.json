@@ -1,6 +1,77 @@
 {
- "as_of": "2026-12-24",
+ "as_of": "2026-12-28",
  "summary": [],
- "track": [],
+ "track": [
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "161390",
+   "name": "한국타이어앤테크놀로지",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  },
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "259960",
+   "name": "크래프톤",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  },
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "039490",
+   "name": "키움증권",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  },
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "005830",
+   "name": "DB손해보험",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  },
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "071050",
+   "name": "한국금융지주",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  },
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "016360",
+   "name": "삼성증권",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  },
+  {
+   "date": "2026-12-24",
+   "version": "2.2",
+   "code": "175330",
+   "name": "JB금융지주",
+   "days": 0,
+   "ret": 0.0,
+   "mdd": 0.0,
+   "reached": false
+  }
+ ],
  "no_price": []
 }
