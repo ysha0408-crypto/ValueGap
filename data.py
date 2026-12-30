@@ -148,8 +148,12 @@ ACC = {  # 항목: (재무제표, 표준계정, 계정명 정규식)
     "assoc": (("BS",), ["ifrs-full_InvestmentAccountedForUsingEquityMethod",
                          "ifrs-full_InvestmentsInSubsidiariesJointVenturesAndAssociates"], r"^(관계|공동).*투자.*$"),
 }
-DEBT = re.compile(r"차입금|차입부채|사채|유동성장기부채|리스부채")
-NOT_DEBT = re.compile(r"자산|할인|발행차금|상환|이자|전환권|신주인수권대가")
+DEBT = re.compile(r"차입금|차입부채|이자부부채|이자발생부채|사채|유동성장기부채|리스부채")
+DEBT_IDS = {"ifrs-full_" + x for x in ("ShorttermBorrowings", "LongtermBorrowings", "Borrowings", "CurrentPortionOfLongtermBorrowings", "BondsIssued",
+            "CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", "NoncurrentPortionOfNoncurrentBorrowings", "NoncurrentPortionOfNoncurrentBondsIssued")}
+NOT_DEBT = re.compile(r"자산|할인|발행차금|상환할증|미지급이자|선급이자|전환권대가|신주인수권대가")
+FIN_DEBT = re.compile(r"^(유동|비유동|단기|장기)?(성)?금융부채$")     # 한국전력처럼 차입금·사채를 '금융부채'로 묶어 공시하는 회사
+FIN_ARM = re.compile(r"금융업채권|금융업자산|보험계약부채|보험부채|투자계약부채|특별계정부채|예수부채|고객예수금|대출채권")
 
 
 def extract(rows, field):
@@ -173,12 +177,27 @@ def extract(rows, field):
     x["interest"] = None if it is None else abs(it)
     x["capex"] = abs(x["ppe"] or 0) + abs(x["intan"] or 0)
     x["cash"] = (x["cash0"] or 0) + (x["cash1"] or 0)
-    debt = 0
+    loans, leases, fin_debt, arm, liabs = [], [], [], [], []
     for r in rows:
-        nm = re.sub(r"\s", "", r.get("account_nm") or "")
-        if r.get("sj_div") == "BS" and DEBT.search(nm) and not NOT_DEBT.search(nm):
-            debt += max(num(r.get(field)) or 0, 0)
+        nm, v = re.sub(r"\s", "", r.get("account_nm") or ""), num(r.get(field)) or 0
+        if r.get("sj_div") != "BS" or v <= 0:
+            continue
+        aid = (r.get("account_id") or "").replace("ifrs_", "ifrs-full_")
+        if (DEBT.search(nm) or aid in DEBT_IDS) and not NOT_DEBT.search(nm):
+            (leases if "리스부채" in nm else loans).append((nm, v))
+        elif FIN_DEBT.search(nm):
+            fin_debt.append((nm, v))
+        if FIN_ARM.search(nm):
+            arm.append((nm, v))
+        if "부채" in nm or "채무" in nm or "차입" in nm:
+            liabs.append(nm)
+    used = (loans or fin_debt) + leases
+    debt = sum(v for _, v in used)
     x["debt"] = min(debt, x["liab"]) if x["liab"] else debt
+    x["debt_accounts"] = [n for n, _ in used]          # 어떤 계정을 차입금으로 봤는지 기록
+    x["finance_arm"] = sum(v for _, v in arm)
+    x["liab_accounts"] = liabs if x["interest"] and not loans and not fin_debt else None   # 못 찾았을 때 원인 파악용
+    x["interest_from"] = next((k for k in ("int_is", "int_cf", "fincost") if x[k] is not None), None)
     return x
 
 

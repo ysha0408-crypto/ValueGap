@@ -15,7 +15,7 @@ button{cursor:pointer}button[aria-pressed=true]{background:var(--acc);border-col
 table{width:100%;border-collapse:collapse}th,td{padding:11px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
 th{font-size:13px;color:var(--sub);font-weight:600}th:first-child,td:first-child,th.l,td.l{text-align:left}
 tr.row{cursor:pointer}tr.row:hover{background:var(--soft)}td .nm{font-weight:650;background:none;border:0;padding:0;text-align:left}
-.small{font-size:13px;color:var(--sub)}.up{color:var(--up)}.down{color:var(--down)}
+td .small{white-space:normal}.small{font-size:13px;color:var(--sub)}.up{color:var(--up)}.down{color:var(--down)}
 .tag{display:inline-block;background:var(--soft);border-radius:6px;padding:2px 8px;font-size:13px}.tag.w{background:var(--warnbg);color:var(--warn)}
 .d td{white-space:normal;text-align:left;padding:18px 16px;background:var(--bg)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:26px;max-width:1080px}
 [hidden]{display:none!important}h2{font-size:19px;margin:30px 0 6px}#diag .sub{margin:0 0 10px}h3{font-size:15px;margin:0 0 10px}.m{display:grid;grid-template-columns:86px 1fr 86px;gap:10px;align-items:center;font-size:14px;margin:6px 0}
@@ -26,7 +26,7 @@ footer{margin-top:22px;color:var(--sub);font-size:13px}
 </style></head><body><main>
 <div id="demo" class="demo" hidden>가상 기업으로 만든 예시 화면입니다. 실제 종목이나 추천이 아닙니다.</div>
 <div class="head"><div><h1 id="ttl"></h1><div class="sub" id="meta"></div></div></div>
-<div class="bar"><button data-f="잠정 후보">일반 후보</button><button data-f="금융주 후보">금융주 후보</button><button data-f="재확인">재확인 필요</button><button data-f="지주회사">지주회사</button><button data-f="흑자전환 관찰">흑자전환</button><button data-f="탈락">탈락</button><button data-f="all">전체</button><button data-f="diag">알고리즘 점검</button>
+<div class="bar"><button data-f="잠정 후보">일반 후보</button><button data-f="금융주 후보">금융주 후보</button><button data-f="재확인">재확인 필요</button><button data-f="지주회사">지주회사</button><button data-f="흑자전환 관찰">흑자전환</button><button data-f="자료 확인 필요">자료 확인</button><button data-f="탈락">탈락</button><button data-f="all">전체</button><button data-f="diag">알고리즘 점검</button>
 <select id="sort" aria-label="정렬"><option value="score">종합 점수순</option><option value="upside">상승 여력순</option><option value="health">건전성순</option></select>
 <input id="q" type="search" placeholder="종목명, 코드, 업종 검색" aria-label="검색"></div>
 <p class="sub" id="note" style="margin:0 0 12px"></p>
@@ -39,7 +39,7 @@ const E=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";"),W=n=>n=
 const cnt=k=>R.filter(x=>x.status==k).length,np=cnt("잠정 후보"),nf=cnt("금융주 후보");document.querySelectorAll("[data-f]").forEach(b=>b.textContent+=" "+(b.dataset.f=="diag"?"":b.dataset.f=="all"?R.length:cnt(b.dataset.f)));$("#demo").hidden=!D.meta.demo;
 $("#ttl").textContent=np+nf?`잠정 저평가 후보: 일반 ${np}개, 금융주 ${nf}개`:"기준을 통과한 잠정 후보가 없습니다";
 $("#meta").textContent=`${R.length}개 기업 분석 · ${D.meta.date} · 무위험금리 ${D.meta.rf} · 알고리즘 v${D.meta.version}`+(D.errors.length?` · 자료 부족으로 ${D.errors.length}개 제외`:"");
-$("#ft").innerHTML="적정가는 가정에 따라 달라지는 추정치이고, 기준값은 백테스트로 검증하기 전의 초기값입니다. 증권사 이익 전망이 없어 모두 잠정 후보이며, 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
+$("#ft").innerHTML="적정가는 성장을 거의 기대하지 않고 계산한 추정치라 성장 기업은 주가보다 낮게 나오기 쉽습니다.  기준값은 백테스트로 검증하기 전의 초기값입니다. 증권사 이익 전망이 없어 모두 잠정 후보이며, 매수 추천이 아니라 추가 분석 대상입니다."+(D.errors.length?`<details><summary>분석하지 못한 기업 ${D.errors.length}개</summary>${D.errors.map(e=>`${E(e.name)}: ${E(e.why)}`).join("<br>")}</details>`:"");
 function spark(a){const lo=Math.min(...a),hi=Math.max(...a),w=300;return `<svg viewBox="0 0 ${w} 70" preserveAspectRatio="none" role="img" aria-label="최근 1년 주가"><polyline fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" points="${a.map((v,i)=>`${i*w/(a.length-1)},${65-(v-lo)/(hi-lo||1)*60}`).join(" ")}"/></svg>`}
 function detail(x){const ms=Object.entries(x.methods),mx=Math.max(x.price,...ms.map(m=>m[1]))*1.05;
 return `<tr class="d"><td colspan="8"><div class="grid"><div><h3>방법별 적정가</h3>${ms.map(([k,v])=>`<div class="m ${x.mstatus[k]=="정상"?"":"off"}"><span>${E(k)}</span><div class="t"><i style="width:${Math.max(0,v/mx*100)}%"></i><b style="left:${x.price/mx*100}%"></b></div><span>${W(v)}</span></div>`).join("")}
@@ -48,7 +48,7 @@ return `<tr class="d"><td colspan="8"><div class="grid"><div><h3>방법별 적�
 <p>계산에 쓴 ${x.fin?"순이익":"영업이익"} <b>${B(x.base_profit)}</b><br><span class="small">${x.base_years}년 중앙값에 최근 1년(${B(x.ttm_profit)}) 반영</span></p><p class="small">ROE ${x.roe==null?"-":(x.roe*100).toFixed(1)+"%"}${x.roic==null?"":` · ROIC ${(x.roic*100).toFixed(1)}%`} · 요구수익률 ${(x.r*100).toFixed(1)}% · 베타 ${x.beta.toFixed(2)}<br>${x.peers?`비교 기업 ${x.peers}개`:"비교 기업이 부족해 상대가치 일부 제외"}<br>${E(x.basis)}</p></div>
 <div><h3>흐름: ${E(x.tag)}</h3>${spark(x.spark)}<p>주가 추세 ${E(x.price_trend)} · 최근 1년 ${x.fin?"순이익":"영업이익"} ${E(x.earn_trend)}${x.earn_change==null?"":` (${P(x.earn_change)})`}</p>${x.delta?`<p class="small">${E(x.delta.date)} 이후 적정가 ${P(x.delta.fair)}, 주가 ${P(x.delta.price)}</p>`:""}
 ${x.why.length?`<h3>${x.status=="탈락"?"탈락 이유":x.status=="지주회사"?"일반 기업 기준이라면 걸리는 조건":x.status+" 이유"}</h3><ul>${x.why.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:`<p>필요 상승 여력 ${P(x.required)}를 넘어 통과했습니다.</p>`}${x.warn.length?`<h3 style="margin-top:14px">확인할 점</h3><ul>${x.warn.map(w=>`<li>${E(w)}</li>`).join("")}</ul>`:""}</div></div></td></tr>`}
-const NOTE={"금융주 후보":"자본적정성(CET1, K-ICS 등)은 확인하지 못했습니다. 일반 기업과 순위를 비교하지 마세요.","재확인":"상승 여력이 100% 이상입니다. 계산이나 자료 문제일 수 있어 후보에서 뺐습니다.","지주회사":"자회사별 가치를 따로 계산하지 않은 참고값입니다. 후보 순위에는 넣지 않습니다.","흑자전환 관찰":"최근 3년 중 2년 이상 적자였다가 최근 1년 흑자로 돌아선 기업입니다."};
+const G="적정가는 성장을 거의 기대하지 않아도 설명되는 가격입니다. 주가가 더 높아도 고평가라는 뜻은 아닙니다. ";const NOTE={"all":G,"탈락":G,"자료 확인 필요":"재무 자료를 잘못 읽었을 가능성이 커서 적정가를 믿을 수 없습니다.","금융주 후보":"자본적정성(CET1, K-ICS 등)은 확인하지 못했습니다. 일반 기업과 순위를 비교하지 마세요.","재확인":"상승 여력이 100% 이상입니다. 계산이나 자료 문제일 수 있어 후보에서 뺐습니다.","지주회사":"자회사별 가치를 따로 계산하지 않은 참고값입니다. 후보 순위에는 넣지 않습니다.","흑자전환 관찰":"최근 3년 중 2년 이상 적자였다가 최근 1년 흑자로 돌아선 기업입니다."};
 const T=(h,rows,cls="l")=>`<div class="wrap"><table><thead><tr>${h.map((x,i)=>`<th${i?"":' class="l"'}>${x}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((x,i)=>`<td${i?"":' class="l"'} style="white-space:normal">${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 const P1=n=>n==null?"-":(n>0?"+":"")+(n*100).toFixed(1)+"%",N=a=>a.length?a.length+`<div class="small">${a.map(E).join(", ")}</div>`:"0";
 function diag(){const d=D.diag,p=D.perf;if(!d)return "";const s=(p&&p.summary||[]).filter(x=>!x.group.startsWith("비교:"));

@@ -8,9 +8,9 @@ import engine
 
 def funnel(results, errors):
     """일반 기업의 단계별 통과 현황. 순서에 따라 단계별 탈락 수가 달라진다."""
-    general = [x for x in results if x["status"] not in ("지주회사", "흑자전환 관찰") and not x["fin"]]
+    general = [x for x in results if x["status"] not in ("지주회사", "흑자전환 관찰", "자료 확인 필요") and not x["fin"]]
     steps = [("전체 분석 대상", len(results) + len(errors)), ("필수 자료 확보", len(results)),
-             ("금융주·지주회사·흑자전환 분리", len(general))]
+             ("금융주·지주회사·흑자전환·자료 확인 분리", len(general))]
     left = general
     for name, rules in (("적정가 산출 가능", ("nofair",)), ("재무 위험 조건 통과", engine.RISK_RULES),
                         ("건전성 60점 이상", ("health", "nohealth")), ("불확실성 조건 통과", ("unc",)), ("안전마진 충족", ("margin",))):

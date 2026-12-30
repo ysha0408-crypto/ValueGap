@@ -31,7 +31,7 @@ python3 valuegap.py backtest   # 예비 백테스트
 
 사이트 주소를 아는 사람은 누구나 결과를 볼 수 있습니다. 인증키는 사이트에 나오지 않습니다.
 
-## 알고리즘 V2.2
+## 알고리즘 V2.2.1
 
 계산식과 원안에서 바꾼 이유는 [ALGORITHM.md](ALGORITHM.md)에, 기준값은 `config.py`에 있습니다.
 백테스트는 Actions > 백테스트 > Run workflow로 실행하고, 결과는 실행 화면의 Summary에 나옵니다.

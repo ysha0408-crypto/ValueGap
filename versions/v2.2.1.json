@@ -1,0 +1,143 @@
+{
+ "VERSION": "2.2.1",
+ "TARGET_KOSPI": 100,
+ "RF_FALLBACK": 0.0365,
+ "EQUITY_PREMIUM": 0.06,
+ "R_MIN": 0.085,
+ "R_WARN": 0.14,
+ "G_LONG": 0.02,
+ "TAX": 0.24,
+ "DEBT_SPREAD": 0.015,
+ "YEARS_NORMAL": 3,
+ "YEARS_CYCLICAL": 5,
+ "NORMAL_METHOD": "median",
+ "TTM_WEIGHT": 0.5,
+ "TTM_WEIGHT_CYCLICAL": 0.3,
+ "TTM_CAP": 1.5,
+ "CYCLICAL_KSIC": [
+  "05",
+  "06",
+  "07",
+  "08",
+  "19",
+  "201",
+  "202",
+  "203",
+  "205",
+  "24",
+  "261",
+  "262",
+  "301",
+  "303",
+  "311",
+  "41",
+  "42",
+  "50",
+  "51"
+ ],
+ "MIN_PEERS": 4,
+ "OUTLIER_LOW": 0.5,
+ "OUTLIER_HIGH": 2.0,
+ "OUTLIER_ADJUST": true,
+ "CONF_FEW_PEERS": 0.85,
+ "CONF_OUTLIER": 0.5,
+ "CONF_TERMINAL": 0.7,
+ "CONF_NCI": 0.85,
+ "NCI_LARGE": 0.1,
+ "TERMINAL_WARN": 0.8,
+ "MIN_METHODS": 3,
+ "MIN_METHODS_FIN": 2,
+ "DDM_MIN_PAYOUT": 0.6,
+ "RIM_YEARS": 10,
+ "LOW_ROE_RECOVERS": false,
+ "TERMINAL_ROIC": "min",
+ "ROIC_CAP": 0.5,
+ "ASSOC_WARN": 0.3,
+ "SCENARIO": {
+  "r": 0.01,
+  "profit": 0.1,
+  "multiple": 0.1
+ },
+ "U_WEIGHTS": {
+  "방법 간 차이": 0.3,
+  "시나리오 범위": 0.25,
+  "평가 방법 수": 0.15,
+  "주가 변동성": 0.15,
+  "자료 충족": 0.15
+ },
+ "MAX_IMPLIED_RATE": 0.15,
+ "HIDDEN_DEBT": 0.05,
+ "FINANCE_ARM": 0.1,
+ "FINANCE_ARM_CODES": [
+  "005380",
+  "000880"
+ ],
+ "REQUIRED_UPSIDE": {
+  "낮음": 0.2,
+  "보통": 0.3,
+  "높음": 0.4
+ },
+ "REVIEW_UPSIDE": 1.0,
+ "MIN_HEALTH": 60,
+ "TURNAROUND_LOSS_YEARS": 2,
+ "MAX_DEBT_RATIO": 3.0,
+ "MAX_NETDEBT_OP": 6.0,
+ "MIN_TRADED_VALUE": 1000000000.0,
+ "SCORE_VALUE": 0.7,
+ "SCORE_HEALTH": 0.3,
+ "PENALTY": 0.1,
+ "MA_DAYS": 120,
+ "MA_SLOPE_DAYS": 20,
+ "EARNINGS_BAND": 0.05,
+ "BT_COST": 0.005,
+ "BT_MAX_STOCKS": 10,
+ "BT_MONTHS": [
+  1,
+  4,
+  7,
+  10
+ ],
+ "VARIANTS": {
+  "이익: 평균 기반": {
+   "NORMAL_METHOD": "mean"
+  },
+  "요구수익률 하한 7%": {
+   "R_MIN": 0.07
+  },
+  "ROE 수렴 5년": {
+   "RIM_YEARS": 5
+  },
+  "ROE 수렴 15년": {
+   "RIM_YEARS": 15
+  },
+  "낮은 ROE도 회복": {
+   "LOW_ROE_RECOVERS": true
+  },
+  "영구 ROIC 유지": {
+   "TERMINAL_ROIC": "keep"
+  },
+  "이상치 원본 유지": {
+   "OUTLIER_ADJUST": false
+  },
+  "안전마진 20% 고정": {
+   "REQUIRED_UPSIDE": {
+    "낮음": 0.2,
+    "보통": 0.2,
+    "높음": 0.2
+   }
+  },
+  "위 완화를 모두 적용": {
+   "NORMAL_METHOD": "mean",
+   "R_MIN": 0.07,
+   "RIM_YEARS": 15,
+   "LOW_ROE_RECOVERS": true,
+   "TERMINAL_ROIC": "keep",
+   "OUTLIER_ADJUST": false,
+   "REQUIRED_UPSIDE": {
+    "낮음": 0.2,
+    "보통": 0.2,
+    "높음": 0.2
+   }
+  }
+ }
+}

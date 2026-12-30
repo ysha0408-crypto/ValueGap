@@ -104,6 +104,27 @@ class Formula(unittest.TestCase):
         few = {x["code"] for x in r[:5]}
         self.assertEqual({x["code"] for x in engine.analyze(c, p, i, .0365, few)[0]}, few)
 
+    def bs(self, *names, interest=100):
+        rows = [dict(sj_div="BS", account_nm=n, account_id="-표준계정코드 미사용-", thstrm_amount=str(v)) for n, v in names]
+        return data.extract(rows + [dict(sj_div="CF", account_nm="이자의 지급", thstrm_amount=str(interest))], "thstrm_amount")
+
+    def test_debt_accounts(self):
+        self.assertEqual(self.bs(("유동금융부채", 40), ("비유동금융부채", 80), ("기타금융부채", 7), ("리스부채", 5), ("부채총계", 900))["debt"], 125)   # 한국전력 형식
+        self.assertEqual(self.bs(("단기차입금", 40), ("비유동금융부채", 80), ("부채총계", 900))["debt"], 40)                      # 중복 방지
+        self.assertEqual(self.bs(("이자부 차입금", 40), ("미상환사채", 30), ("사채할인발행차금", 9), ("미지급이자", 5), ("부채총계", 900))["debt"], 70)
+        x = self.bs(("매입채무", 40), ("부채총계", 900)); self.assertEqual(x["debt"], 0); self.assertIn("매입채무", x["liab_accounts"])
+        self.assertEqual(self.bs(("금융업채권", 300), ("부채총계", 900))["finance_arm"], 300)
+
+    def test_suspect_and_finance_arm(self):
+        base = self.one()[0]
+        x = self.one(debt=0, interest=base["mcap"] * .02, interest_from="int_cf")[0]
+        self.assertEqual(x["status"], "자료 확인 필요"); self.assertFalse(x["picked"])
+        self.assertNotEqual(self.one(debt=0, interest=base["mcap"] * .02, interest_from="fincost")[0]["status"], "자료 확인 필요")
+        x = self.one(finance_arm=1e15)[0]
+        self.assertFalse({"EV/영업이익", "DCF", "EPV"} & set(x["methods"])); self.assertIsNotNone(x["fair"]); self.assertIsNotNone(x["health"])
+        self.assertTrue(any("금융 자회사" in w for w in x["warn"]))
+        self.assertEqual(engine.grade(-.5), "현재 이익으로 설명 안 됨")
+
     def test_diagnose(self):
         c, p, i = demo.make(); args = (c, p, i, .0365); r, e = engine.analyze(*args); before = config.snapshot()
         d = diagnose.run(args, r, e)

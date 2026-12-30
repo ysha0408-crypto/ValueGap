@@ -111,10 +111,15 @@ def prepare(co, px, index, rf, cache):
     invested = float(np.mean(ic)) if ic else None
     nopat = None if fin else op * (1 - C.TAX)
     ret = close.pct_change().tail(250)
+    # 이자는 내는데 차입금이 너무 작으면 재무제표를 잘못 읽은 것 (금융비용 전체를 이자로 대신 쓴 회사는 판단하지 않음)
+    d1, i1 = val(use[-1].get("debt")), val(use[-1].get("interest"))
+    suspect = not fin and use[-1].get("interest_from") != "fincost" and d1 * C.MAX_IMPLIED_RATE < i1 \
+        and i1 / .05 - d1 > C.HIDDEN_DEBT * price * sh
+    arm = not fin and (co["code"] in C.FINANCE_ARM_CODES or val(bs.get("finance_arm")) > C.FINANCE_ARM * val(bs.get("liab"), math.inf))
     pay = [x for x in co.get("payouts", [co.get("payout")] * 3) if ok(x)]
     need = ["net", "equity"] + ([] if fin else ["op", "rev", "interest", "ocf", "liab"])
     have = [ok(a.get(k)) for a in use[-3:] for k in need] + [ok(ttm.get("net")), len(pay) >= 3]
-    return dict(co=co, price=price, close=close, fin=fin, cyc=cyc, n=len(use), net=net, op=op, eq=eq, sh=sh,
+    return dict(co=co, suspect=suspect, arm=arm, simple=fin or arm, price=price, close=close, fin=fin, cyc=cyc, n=len(use), net=net, op=op, eq=eq, sh=sh,
                 eps=net / sh, bps=eq / sh, r=r, r_raw=r_raw, beta=beta,
                 kd=clamp(interest / debt if debt > 0 else 0, rf + C.DEBT_SPREAD, 0.12), mcap=price * sh, debt=debt,
                 netdebt=debt - cash, assoc=assoc, claims=debt - cash + nci_value + val(bs.get("hybrid")) - assoc,
@@ -131,7 +136,7 @@ def prepare(co, px, index, rf, cache):
 def multiples(p):
     per = p["mcap"] / p["net"] if p["net"] > 0 else None
     ev = p["mcap"] + p["claims"]
-    return per, (ev / p["op"] if not p["fin"] and p["op"] > 0 and ev > 0 else None)
+    return per, (ev / p["op"] if not p["simple"] and not p["suspect"] and p["op"] > 0 and ev > 0 else None)
 
 
 def peer_stats(p, group, idx):
@@ -156,7 +161,7 @@ def values(p, peers, case=0):
         out["RIM"] = rim(p["bps"], roe, r, p["payout"])
         if p["steady_div"] and p["payout"] >= C.DDM_MIN_PAYOUT and eps > 0:
             out["배당할인"] = ddm(eps, p["payout"], roe, r)
-    if not p["fin"]:
+    if not p["simple"]:      # 금융 자회사의 빚은 영업용 차입금이 아니므로 기업가치 방식을 쓰지 않음
         op, nopat = adj(p["op"]), adj(p["nopat"])
         # 주주가치 = 기업가치 - 순차입금 - 비지배지분 추정가치 - 신종자본증권 + 관계기업 투자
         per_share = lambda ev: (ev - p["claims"]) / p["sh"]
@@ -208,7 +213,7 @@ def fair_value(p, peers):
         conf[k] = c * (C.CONF_OUTLIER if status[k] != "정상" and C.OUTLIER_ADJUST else 1)
     res = dict(methods=raw, adjusted=adj, conf=conf, status=status, nonpos=sum(x <= 0 for x in raw.values()),
                fair=None, raw_fair=None, low=None, high=None, bundles={}, terminal=tv, groups=len({BUNDLE[k] for k in raw}))
-    if len(raw) < (C.MIN_METHODS_FIN if p["fin"] else C.MIN_METHODS) or res["groups"] < 2:
+    if len(raw) < (C.MIN_METHODS_FIN if p["simple"] else C.MIN_METHODS) or res["groups"] < 2:
         return res
     res["fair"], res["bundles"] = combine(adj, conf)
     res["raw_fair"] = combine({k: max(x, 0.0) for k, x in raw.items()}, conf0)[0]
@@ -227,7 +232,7 @@ def uncertainty(p, fv):
     score = lambda v: 100 * clamp(v, 0, 1)
     parts = {"방법 간 차이": score(float(x.std() / x.mean()) / .8) if x.mean() > 0 else 100,
              "시나리오 범위": score((val(fv["high"]) - val(fv["low"])) / fv["fair"]),
-             "평가 방법 수": 100 * (.5 * (1 - len(x) / (3 if p["fin"] else 6)) + .5 * (1 - fv["groups"] / (2 if p["fin"] else 3))),
+             "평가 방법 수": 100 * (.5 * (1 - len(x) / (3 if p["simple"] else 6)) + .5 * (1 - fv["groups"] / (2 if p["simple"] else 3))),
              "주가 변동성": score(p["vol"] / .8),
              "자료 충족": 100 * (1 - .6 * p["coverage"] - .4 * float(np.mean(list(fv["conf"].values()))))}
     u = sum(C.U_WEIGHTS[k] * v for k, v in parts.items())
@@ -252,6 +257,8 @@ def health_raw(p):
     tot = lambda k: sum(x[k] for x in a) if all(ok(x.get(k)) for x in a) else None
     op, it = last.get("op"), last.get("interest")
     m["영업이익률"] = d(op, last.get("rev"))
+    if p["arm"]:      # 연결 부채와 현금흐름에 금융업이 섞여 비교할 수 없음
+        return m
     m["부채비율"] = -bs["liab"] / bs["equity_total"] if ok(bs.get("liab")) and val(bs.get("equity_total")) > 0 else None
     if ok(op) and not (it is None and val(last.get("debt")) > 0):
         m["이자보상"] = clamp(op / it, -100, 100) if val(it) > 0 else (100 if op > 0 else -100)
@@ -284,9 +291,9 @@ def health(p, group):
             parts[name] = sum(b * keys[a] for a, b in s.items()) / sum(keys[a] for a in s)
             tot += wt * parts[name]
             w += wt * sum(keys[a] for a in s)
-    core = "수익성" in parts and (p["fin"] or "안정성" in parts)
+    core = "수익성" in parts and (p["simple"] or "안정성" in parts)
     area = sum((HEALTH_FIN if p["fin"] else HEALTH)[n][0] for n in parts)
-    return (tot / area if core and w >= .70 - 1e-9 else None), parts
+    return (tot / area if core and w >= (.50 if p["arm"] else .70) - 1e-9 else None), parts
 
 
 # ---------- 흐름 ----------
@@ -319,7 +326,7 @@ def flow_tag(pt, et):
 
 
 def grade(u):
-    return "크게 저평가" if u >= .4 else "저평가" if u >= .15 else "적정" if u > -.15 else "고평가" if u > -.3 else "크게 고평가"
+    return "크게 저평가" if u >= .4 else "저평가" if u >= .15 else "적정" if u > -.15 else "현재 이익으로 설명 안 됨"
 
 
 # ---------- 선정 ----------
@@ -342,7 +349,8 @@ def failed_rules(p, fv, unc, hs, et, up, req):
     if et in ("적자 전환", "적자 지속"): f["recent"] = "최근 1년 " + ("순손실" if p["fin"] else "영업적자")
     if not p["fin"]:
         if p["roic"] <= 0: f["roic"] = "정상화 영업이익 적자 (ROIC 0 이하)"
-        elif p["roic"] <= C.G_LONG: f["roic"] = f"ROIC {p['roic']:.1%}가 장기 성장률 {C.G_LONG:.0%} 이하"
+        elif not p["arm"] and p["roic"] <= C.G_LONG: f["roic"] = f"ROIC {p['roic']:.1%}가 장기 성장률 {C.G_LONG:.0%} 이하"
+    if not p["simple"]:
         ocf = [x.get("ocf") for x in a]
         if not all(ok(x) for x in ocf): f["ocf"] = "영업현금흐름 자료 부족"
         elif sum(ocf) <= 0: f["ocf"] = "3년 누적 영업현금흐름 0 이하"
@@ -365,6 +373,7 @@ def failed_rules(p, fv, unc, hs, et, up, req):
 def classify(p, fails, up, ignore=None):
     """분류. ignore: 규칙 영향 분석에서 빼고 볼 규칙"""
     f = set(fails) - {ignore}
+    if p.get("suspect"): return "자료 확인 필요"
     if p["co"].get("holding"): return "지주회사"
     ttm = (p["co"].get("ttm") or {}).get("net" if p["fin"] else "op")
     if p["losses"] >= C.TURNAROUND_LOSS_YEARS and val(ttm) > 0 and not f & {"admin", "impaired"}: return "흑자전환 관찰"
@@ -376,11 +385,13 @@ def classify(p, fails, up, ignore=None):
 def warnings_of(p, fv, up, req, et, ech):
     w, bs = [], p["co"]["latest"]
     if p["fin"]: w.append("자본적정성(CET1·K-ICS 등) 미확인: 직접 확인 필요")
+    if p["suspect"]: w.append("이자비용에 비해 차입금이 너무 작게 읽힘: 적정가를 믿을 수 없음")
+    if p["arm"]: w.append("금융 자회사 보유: PER·RIM 위주로 평가, 안정성·현금흐름 미확인")
     if p["co"].get("holding"): w.append("지주회사: 자회사별 가치를 따로 계산하지 않은 참고값")
     elif p["eq"] > 0 and p["assoc"] >= C.ASSOC_WARN * p["eq"]: w.append(f"관계기업 투자가 자기자본의 {p['assoc'] / p['eq']:.0%}: 장부가로만 반영")
     if p["losses"] == 1: w.append("최근 3년 중 1년 적자")
     if et == "감소": w.append(f"최근 1년 이익 {ech:+.0%}")
-    if not p["fin"] and C.G_LONG < p["roic"]:
+    if not p["simple"] and C.G_LONG < p["roic"]:
         wacc = p["mcap"] / (p["mcap"] + p["debt"]) * p["r"] + p["debt"] / (p["mcap"] + p["debt"]) * p["kd"] * (1 - C.TAX)
         if p["roic"] < wacc: w.append(f"ROIC {p['roic']:.1%}가 자본비용 {wacc:.1%}보다 낮음")
     if fv["low"] is not None and fv["low"] < p["price"]: w.append("비관 시나리오 적정가가 현재가보다 낮음")
@@ -392,7 +403,7 @@ def warnings_of(p, fv, up, req, et, ech):
     if fv["terminal"] and fv["terminal"] > C.TERMINAL_WARN: w.append("DCF가 5년 이후 가치에 크게 의존")
     odd = [f"{k} {s}" for k, s in fv["status"].items() if s != "정상"]
     if odd: w.append("평가 방법 간 차이: " + ", ".join(odd))
-    if not p["fin"] and ok(bs.get("liab")) and val(bs.get("equity_total")) > 0 and bs["liab"] / bs["equity_total"] > C.MAX_DEBT_RATIO:
+    if not p["simple"] and ok(bs.get("liab")) and val(bs.get("equity_total")) > 0 and bs["liab"] / bs["equity_total"] > C.MAX_DEBT_RATIO:
         w.append("부채비율 300% 초과")
     return w
 
@@ -429,6 +440,8 @@ def analyze(companies, prices, indexes, rf, targets=None, cache=None):
             why = [f"상승 여력 {up:+.0%}: 계산이나 재무 자료에 문제가 없는지 먼저 확인해야 함"]
         elif status == "흑자전환 관찰":
             why = [f"최근 3년 중 {p['losses']}년 적자였다가 최근 1년 흑자"] + why
+        elif status == "자료 확인 필요":
+            why = ["이자는 내는데 차입금이 거의 없는 것으로 읽혀 재무 자료를 확인해야 함"] + why
         key = "net" if p["fin"] else "op"
         results.append(dict(
             code=co["code"], name=co["name"], market=co["market"], industry=co.get("industry") or "", ksic=co["ksic"], fin=p["fin"],
@@ -444,7 +457,7 @@ def analyze(companies, prices, indexes, rf, targets=None, cache=None):
             fails=fails, without={r: classify(p, fails, up, r) for r in fails}, why=why, warn=warnings_of(p, fv, up, req, et, ech),
             basis=co.get("basis", ""), filed=co.get("filed"), inputs=dict(latest=co["latest"], ttm=co.get("ttm"), shares=p["sh"], nci_value=p["nci_value"]),
             spark=[float(x) for x in p["close"].tail(250).iloc[::5]]))
-    rank = {k: i for i, k in enumerate(["잠정 후보", "금융주 후보", "재확인", "흑자전환 관찰", "지주회사", "탈락"])}
+    rank = {k: i for i, k in enumerate(["잠정 후보", "금융주 후보", "재확인", "흑자전환 관찰", "지주회사", "자료 확인 필요", "탈락"])}
     results.sort(key=lambda x: (rank[x["status"]], -(x["score"] or 0), x["u"], -(val(x["low"]) / x["price"])))
     seen = {}
     for x in results:    # 순위는 분류별로 따로 매긴다
